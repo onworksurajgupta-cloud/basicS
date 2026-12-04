@@ -221,9 +221,10 @@ export function SettingsPage() {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-dark border border-slate-200/60 dark:border-navy-light/30">
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-dark border border-slate-200/60 dark:border-navy-light/30 space-y-1">
                 <div className="font-bold text-navy dark:text-canvas">Current Backend Provider:</div>
                 <div className="text-teal font-mono mt-0.5">{databaseStatus.provider}</div>
+                <div className="text-[10px] text-slate-400">Target Region: {databaseStatus.region}</div>
               </div>
 
               <p className="text-slate-500 dark:text-slate-400 leading-relaxed text-[11px]">
