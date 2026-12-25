@@ -1,25 +1,29 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Award,
-  Download,
   Search,
-  CheckCircle2,
 } from 'lucide-react'
-import { COURSES, type Subject, type StudyMaterialItem } from '../data/curriculum'
+import { type Subject, type StudyMaterialItem } from '../data/curriculum'
+import { useDashboard } from '../context/DashboardContext'
+import { PdfStudyViewer } from '../components/PdfStudyViewer'
+import { supabase } from '../services/supabaseClient'
+
+type ReadingStats = { open_count: number; total_seconds: number; progress_percent: number }
 
 export function StudyMaterialsPage() {
-  const [downloadSuccess, setDownloadSuccess] = useState<string | null>(null)
+  const { catalogCourses, user, isAuthenticated } = useDashboard()
   const [searchQuery, setSearchQuery] = useState('')
-
-  const handleDownload = (materialTitle: string) => {
-    setDownloadSuccess(materialTitle)
-    setTimeout(() => {
-      setDownloadSuccess(null)
-    }, 2500)
-  }
+  const [pdfViewer, setPdfViewer] = useState<{ materialId: string; title: string; url: string } | null>(null)
+  const [readingStats, setReadingStats] = useState<Record<string, ReadingStats>>({})
+  const refreshReadingStats = useCallback(async () => {
+    if (!supabase || !isAuthenticated) return
+    const { data } = await supabase.from('material_reading_progress').select('material_id,open_count,total_seconds,progress_percent').eq('student_id', user.id)
+    setReadingStats(Object.fromEntries((data||[]).map(row=>[row.material_id,{open_count:row.open_count,total_seconds:row.total_seconds,progress_percent:row.progress_percent}])))
+  }, [isAuthenticated, user.id])
+  useEffect(()=>{void refreshReadingStats()},[refreshReadingStats])
 
   // Aggregate all study materials from courses
-  const allMaterials = COURSES.flatMap((course: Subject) =>
+  const allMaterials = catalogCourses.flatMap((course: Subject) =>
     course.studyMaterials.map((mat: StudyMaterialItem) => ({
       ...mat,
       courseCode: course.code,
@@ -47,11 +51,6 @@ export function StudyMaterialsPage() {
           </p>
         </div>
 
-        {downloadSuccess && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal/15 text-teal text-xs font-bold border border-teal/30 animate-pulse">
-            <CheckCircle2 className="w-4 h-4" /> Downloaded "{downloadSuccess}"
-          </div>
-        )}
       </div>
 
       {/* Search Bar */}
@@ -70,6 +69,14 @@ export function StudyMaterialsPage() {
 
       {/* Materials Grid grouped by Subject */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {allMaterials.length === 0 && (
+          <div className="md:col-span-2 rounded-xl border border-dashed border-slate-300 dark:border-navy-light/50 bg-white dark:bg-navy-card p-8 text-center">
+            <h2 className="text-sm font-bold text-navy dark:text-canvas">Study materials will be added soon</h2>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Course PDFs and notes will appear here after the academic team adds them.
+            </p>
+          </div>
+        )}
         {allMaterials.map((mat) => (
           <div
             key={mat.id}
@@ -89,23 +96,19 @@ export function StudyMaterialsPage() {
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {mat.courseName}
               </p>
+              {isAuthenticated && <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">{readingStats[mat.id] ? `Opened ${readingStats[mat.id].open_count}× · Viewed ${Math.floor(readingStats[mat.id].total_seconds/60)}m ${readingStats[mat.id].total_seconds%60}s · Read ${readingStats[mat.id].progress_percent}% · Remaining ${100-readingStats[mat.id].progress_percent}%` : 'Not opened yet · Read 0% · Remaining 100%'}</p>}
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-navy-light/30 flex items-center justify-between">
               <span className="text-[11px] text-slate-400">
                 PDF Document • Verified Curriculum
               </span>
-              <button
-                type="button"
-                onClick={() => handleDownload(mat.title)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal text-white hover:bg-teal-dark text-xs font-bold transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" /> Download
-              </button>
+              {mat.downloadUrl ? <button type="button" onClick={()=>setPdfViewer({materialId:mat.id,title:mat.title,url:mat.downloadUrl!})} className="inline-flex items-center gap-1.5 rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-teal-dark"><Award className="h-3.5 w-3.5"/>View PDF</button> : <span className="text-[11px] text-slate-400">File will be added soon</span>}
             </div>
           </div>
         ))}
       </div>
+      {pdfViewer && <PdfStudyViewer key={`${pdfViewer.materialId}-${pdfViewer.url}`} materialId={pdfViewer.materialId} title={pdfViewer.title} fileUrl={pdfViewer.url} onClose={()=>{setPdfViewer(null);void refreshReadingStats()}} />}
     </div>
   )
 }

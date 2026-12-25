@@ -1,6 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
 import {
-  GraduationCap,
   LayoutDashboard,
   Users,
   BookOpen,
@@ -12,6 +11,7 @@ import {
   Bell,
   Settings,
   LogOut,
+  LogIn,
   ChevronLeft,
   ChevronRight,
   User,
@@ -24,12 +24,22 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
-  const { role, setRole, user, sidebarCollapsed, toggleSidebar } = useDashboard()
+  const {
+    role,
+    setRole,
+    canSwitchRole,
+    user,
+    isAuthenticated,
+    signOut,
+    sidebarCollapsed,
+    toggleSidebar,
+  } = useDashboard()
   const location = useLocation()
 
   // Links based on exact specification
   const adminLinks = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { name: 'Content Admin', path: '/admin', icon: Settings },
     { name: 'Students', path: '/students', icon: Users },
     { name: 'Courses', path: '/courses', icon: BookOpen },
     { name: 'Online Classes', path: '/online-class', icon: Video, badge: 'Live' },
@@ -86,18 +96,13 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               onClick={onCloseMobile}
               className="flex items-center gap-3 overflow-hidden"
             >
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-navy to-navy-light dark:from-navy-card dark:to-teal-dark border border-teal/40 flex items-center justify-center text-teal-light shadow-md shadow-teal/15 shrink-0">
-                <GraduationCap className="w-6 h-6 text-teal" />
-              </div>
-
               {!sidebarCollapsed && (
-                <div className="flex flex-col">
-                  <div className="text-xl font-black tracking-tight text-navy dark:text-canvas flex items-baseline">
-                    basic<span className="text-teal">S</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-gold ml-0.5 inline-block" />
+                <div className="flex min-w-0 flex-col leading-tight">
+                  <div className="flex items-baseline text-xl font-black tracking-tight text-navy dark:text-canvas">
+                    basic<span className="text-teal">S</span><span className="text-gold">.</span>
                   </div>
-                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Learn. Practice. Perform.
+                  <span className="whitespace-nowrap text-[9px] font-bold tracking-wide text-slate-500 dark:text-slate-400">
+                    for Curious Minds
                   </span>
                 </div>
               )}
@@ -123,13 +128,15 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                   {role} Portal
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setRole(role === 'admin' ? 'student' : 'admin')}
-                className="text-[10px] font-bold text-teal hover:underline cursor-pointer"
-              >
-                Switch to {role === 'admin' ? 'Student' : 'Admin'}
-              </button>
+              {canSwitchRole && (
+                <button
+                  type="button"
+                  onClick={() => setRole(role === 'admin' ? 'student' : 'admin')}
+                  className="text-[10px] font-bold text-teal hover:underline cursor-pointer"
+                >
+                  Switch to {role === 'admin' ? 'Student' : 'Admin'}
+                </button>
+              )}
             </div>
           )}
 
@@ -190,16 +197,32 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             </div>
           )}
 
-          <Link
-            to="/login"
-            onClick={onCloseMobile}
-            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors ${
-              sidebarCollapsed ? 'justify-center px-0' : ''
-            }`}
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span>Logout</span>}
-          </Link>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => {
+                void signOut()
+                onCloseMobile()
+              }}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors cursor-pointer ${
+                sidebarCollapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Sign Out</span>}
+            </button>
+          ) : (
+            <Link
+              to="/login"
+              onClick={onCloseMobile}
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-teal hover:bg-teal/10 transition-colors ${
+                sidebarCollapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Sign In / Sign Up</span>}
+            </Link>
+          )}
         </div>
       </aside>
     </>

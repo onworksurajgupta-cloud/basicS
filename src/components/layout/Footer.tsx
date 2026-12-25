@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom'
-import { GraduationCap } from 'lucide-react'
 import { SUBJECTS } from '../../data/curriculum'
 
 export function Footer() {
@@ -9,14 +8,11 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Brand Info */}
           <div className="md:col-span-1 space-y-2">
-            <Link to="/" className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-navy dark:bg-navy-card border border-teal/40 flex items-center justify-center text-teal">
-                <GraduationCap className="w-4 h-4" />
-              </div>
-              <span className="text-lg font-bold text-navy dark:text-canvas">
-                basic<span className="text-teal">S</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-gold inline-block ml-0.5" />
+            <Link to="/" className="flex flex-col leading-tight">
+              <span className="text-lg font-black text-navy dark:text-canvas">
+                basic<span className="text-teal">S</span><span className="text-gold">.</span>
               </span>
+              <span className="text-[9px] font-bold tracking-wide text-slate-500 dark:text-slate-400">for Curious Minds</span>
             </Link>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               Simple, structured mechanical engineering education for students and self-learners.

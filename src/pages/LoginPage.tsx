@@ -1,66 +1,290 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  User,
+  AlertCircle,
+  CheckCircle2,
+  LogOut,
+  BookOpen,
+} from 'lucide-react'
 import { BUTTON_STYLES } from '../theme/tokens'
+import { useDashboard } from '../context/DashboardContext'
+import { signInWithEmail, signUpStudent } from '../services/supabaseClient'
 
 export function LoginPage() {
-  const [studentId, setStudentId] = useState('')
+  const {
+    user,
+    isAuthenticated,
+    authLoading,
+    authError,
+    supabaseConfigured,
+    applyAuthenticatedProfile,
+    signOut,
+  } = useDashboard()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const redirectTo =
+    (location.state as { from?: string } | null)?.from || '/courses'
+
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [rememberMe, setRememberMe] = useState(true)
-  const [submitted, setSubmitted] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [infoMsg, setInfoMsg] = useState<string | null>(null)
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSubmitted(true)
+    setErrorMsg(null)
+    setInfoMsg(null)
+
+    if (!supabaseConfigured) {
+      setErrorMsg(
+        'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your .env file to sign up or sign in.'
+      )
+      return
+    }
+
+    setSubmitting(true)
+
+    try {
+      if (mode === 'signup') {
+        if (!fullName.trim()) {
+          setErrorMsg('Please enter your full name.')
+          return
+        }
+        if (password.length < 6) {
+          setErrorMsg('Password must be at least 6 characters.')
+          return
+        }
+
+        const result = await signUpStudent({
+          name: fullName,
+          email,
+          password,
+        })
+
+        if (result.error) {
+          setErrorMsg(result.error)
+          return
+        }
+
+        if (result.needsEmailConfirmation) {
+          setInfoMsg(
+            'Account created! Check your email inbox to confirm your address, then sign in here.'
+          )
+          setMode('signin')
+          setPassword('')
+          return
+        }
+
+        if (result.profile) {
+          await applyAuthenticatedProfile(result.profile)
+          navigate(redirectTo)
+        }
+      } else {
+        const result = await signInWithEmail({ email, password })
+        if (result.error) {
+          setErrorMsg(result.error)
+          return
+        }
+        if (result.profile) {
+          await applyAuthenticatedProfile(result.profile)
+          navigate(redirectTo)
+        }
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleSignOut = async () => {
+    setSubmitting(true)
+    await signOut()
+    setSubmitting(false)
+  }
+
+  if (authLoading) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center text-xs text-slate-500">
+        Checking your Supabase session...
+      </div>
+    )
+  }
+
+  if (isAuthenticated) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-12 space-y-6">
+        <div className="p-6 bg-white dark:bg-navy-card rounded-xl border border-slate-200 dark:border-navy-light/60 space-y-5 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-teal text-white flex items-center justify-center font-extrabold text-lg">
+            {user.avatar}
+          </div>
+
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold text-navy dark:text-canvas">
+              Signed in as {user.name}
+            </h1>
+            <p className="text-xs text-slate-500">{user.email}</p>
+            <div className="pt-1 flex items-center justify-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal/10 text-teal border border-teal/20 capitalize">
+                {user.role} account
+              </span>
+              {user.studentId && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 dark:bg-navy text-slate-600 dark:text-slate-300">
+                  {user.studentId}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <Link
+              to="/courses"
+              className={`${BUTTON_STYLES.primary} flex-1 py-2.5 text-xs gap-1.5`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Browse Courses</span>
+            </Link>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleSignOut()}
+              className={`${BUTTON_STYLES.secondary} flex-1 py-2.5 text-xs gap-1.5 text-rose-500 border-rose-200 dark:border-rose-900/50`}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="text-center">
+          <Link to="/" className="text-xs text-teal hover:underline">
+            &larr; Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-16 space-y-6">
+    <div className="max-w-md mx-auto px-4 py-12 space-y-6">
       <div className="text-center space-y-1">
-        <h1 className="text-2xl font-bold text-navy dark:text-canvas">Student Login</h1>
+        <h1 className="text-2xl font-bold text-navy dark:text-canvas">
+          {mode === 'signin' ? 'Student Sign In' : 'Create Student Account'}
+        </h1>
         <p className="text-xs text-slate-500">
-          Enter your Student ID or email to access your learning portal.
+          {mode === 'signin'
+            ? 'Sign in with your email and password to access your courses and enrollments.'
+            : 'Register as a student to enroll in engineering courses and save progress.'}
         </p>
       </div>
 
+      {authError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{authError}</span>
+        </div>
+      )}
+
+      {!supabaseConfigured && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-gold/40 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold">Demo Mode Active:</span> Configure{' '}
+            <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
+            <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> in your local{' '}
+            <code className="font-mono">.env</code> file to enable live Supabase sign-up and sign-in.
+          </div>
+        </div>
+      )}
+
       <div className="p-6 bg-white dark:bg-navy-card rounded-xl border border-slate-200 dark:border-navy-light/60 space-y-4">
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Mode Switcher */}
+        <div className="grid grid-cols-2 p-1 rounded-lg bg-slate-100 dark:bg-navy border border-slate-200 dark:border-navy-light/50">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signin')
+              setErrorMsg(null)
+            }}
+            className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+              mode === 'signin'
+                ? 'bg-teal text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signup')
+              setErrorMsg(null)
+            }}
+            className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+              mode === 'signup'
+                ? 'bg-teal text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
+            }`}
+          >
+            Sign Up
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {mode === 'signup' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Full Name
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  placeholder="Alex Mercer"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-slate-50 dark:bg-navy border border-slate-300 dark:border-navy-light text-xs sm:text-sm text-navy dark:text-canvas focus:outline-none focus:border-teal"
+                />
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Student ID or Email
+              Email Address
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="text"
+                type="email"
                 required
                 placeholder="student@basics.edu"
-                value={studentId}
-                onChange={(e) => setStudentId(e.target.value)}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-slate-50 dark:bg-navy border border-slate-300 dark:border-navy-light text-xs sm:text-sm text-navy dark:text-canvas focus:outline-none focus:border-teal"
               />
             </div>
           </div>
 
           <div>
-            <div className="flex justify-between items-center mb-1">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Password
-              </label>
-              <button
-                type="button"
-                onClick={() => alert('Password recovery will connect with student email in Phase 2.')}
-                className="text-xs text-teal hover:underline cursor-pointer"
-              >
-                Forgot?
-              </button>
-            </div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Password
+            </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
+                minLength={6}
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -70,47 +294,51 @@ export function LoginPage() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            {mode === 'signup' && (
+              <p className="text-[11px] text-slate-400 mt-1">
+                New accounts are provisioned with a default <span className="font-semibold">student</span> profile.
+              </p>
+            )}
           </div>
 
-          <div className="flex items-center">
-            <input
-              id="remember"
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-3.5 h-3.5 accent-teal rounded cursor-pointer"
-            />
-            <label htmlFor="remember" className="ml-2 text-xs text-slate-500 cursor-pointer">
-              Remember me
-            </label>
-          </div>
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-          <p className="text-[11px] text-slate-400">
-            Note: Secure interface prototype. Backend student database authentication connects in Phase 2.
-          </p>
+          {infoMsg && (
+            <div className="p-3 rounded-lg bg-teal/10 border border-teal/30 text-xs text-teal-dark dark:text-teal-light flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{infoMsg}</span>
+            </div>
+          )}
 
           <button
             type="submit"
-            className={`${BUTTON_STYLES.primary} w-full py-2.5 text-xs font-semibold`}
+            disabled={submitting}
+            className={`${BUTTON_STYLES.primary} w-full py-2.5 text-xs font-semibold disabled:opacity-60`}
           >
-            Sign In
+            {submitting
+              ? mode === 'signin'
+                ? 'Signing In...'
+                : 'Creating Account...'
+              : mode === 'signin'
+              ? 'Sign In'
+              : 'Create Student Account'}
           </button>
         </form>
-
-        {submitted && (
-          <div className="p-3 rounded-lg bg-teal/10 text-xs text-teal-dark dark:text-teal-light">
-            Form submitted for <strong>{studentId}</strong>. Backend authentication connects in Phase 2.
-          </div>
-        )}
       </div>
 
       <div className="text-center">
         <Link to="/" className="text-xs text-teal hover:underline">
-          &larr; Back to Home
+          &larr; Back to Dashboard
         </Link>
       </div>
     </div>

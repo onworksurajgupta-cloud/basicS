@@ -9,6 +9,7 @@ import {
   Calendar as CalendarIcon,
   Settings,
   LogOut,
+  LogIn,
   ChevronDown,
 } from 'lucide-react'
 import { useDashboard } from '../../context/DashboardContext'
@@ -24,7 +25,10 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
   const {
     role,
     setRole,
+    canSwitchRole,
     user,
+    isAuthenticated,
+    signOut,
     notifications,
     markNotificationsAsRead,
     searchQuery,
@@ -65,31 +69,33 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
 
       {/* Right Controls: Role Switcher, Theme, Notifications, User Menu */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Role Switcher Pill */}
-        <div className="hidden sm:inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-navy-card border border-slate-200 dark:border-navy-light/60">
-          <button
-            type="button"
-            onClick={() => setRole('student')}
-            className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-              role === 'student'
-                ? 'bg-teal text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
-            }`}
-          >
-            Student
-          </button>
-          <button
-            type="button"
-            onClick={() => setRole('admin')}
-            className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-              role === 'admin'
-                ? 'bg-navy dark:bg-navy-light text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
-            }`}
-          >
-            Admin
-          </button>
-        </div>
+        {/* Role Switcher Pill (Demo / Admin preview only) */}
+        {canSwitchRole && (
+          <div className="hidden sm:inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-navy-card border border-slate-200 dark:border-navy-light/60">
+            <button
+              type="button"
+              onClick={() => setRole('student')}
+              className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                role === 'student'
+                  ? 'bg-teal text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
+              }`}
+            >
+              Student
+            </button>
+            <button
+              type="button"
+              onClick={() => setRole('admin')}
+              className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                role === 'admin'
+                  ? 'bg-navy dark:bg-navy-light text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
+              }`}
+            >
+              Admin
+            </button>
+          </div>
+        )}
 
         {/* Theme Switcher */}
         <button
@@ -206,19 +212,21 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
               </div>
 
               <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRole(role === 'admin' ? 'student' : 'admin')
-                    setProfileOpen(false)
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-card flex items-center justify-between"
-                >
-                  <span>Switch Role</span>
-                  <span className="text-teal font-bold capitalize">
-                    {role === 'admin' ? 'To Student' : 'To Admin'}
-                  </span>
-                </button>
+                {canSwitchRole && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRole(role === 'admin' ? 'student' : 'admin')
+                      setProfileOpen(false)
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-card flex items-center justify-between"
+                  >
+                    <span>Switch Role</span>
+                    <span className="text-teal font-bold capitalize">
+                      {role === 'admin' ? 'To Student' : 'To Admin'}
+                    </span>
+                  </button>
+                )}
 
                 <Link
                   to="/settings"
@@ -229,14 +237,28 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
                   <span>Profile &amp; Settings</span>
                 </Link>
 
-                <Link
-                  to="/login"
-                  onClick={() => setProfileOpen(false)}
-                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center gap-2"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Logout</span>
-                </Link>
+                {isAuthenticated ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signOut()
+                      setProfileOpen(false)
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                ) : (
+                  <Link
+                    to="/login"
+                    onClick={() => setProfileOpen(false)}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-teal hover:bg-teal/10 flex items-center gap-2"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In / Sign Up</span>
+                  </Link>
+                )}
               </div>
             </div>
           )}

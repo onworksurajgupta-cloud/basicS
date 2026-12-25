@@ -73,3 +73,12 @@ export interface NotificationItem {
   read: boolean
   type: 'class' | 'test' | 'assignment' | 'system'
 }
+
+export interface EnrollmentItem {
+  id: string
+  studentId: string
+  courseId: string
+  status: 'active' | 'completed' | 'dropped'
+  progressPercentage: number
+  enrolledAt: string
+}

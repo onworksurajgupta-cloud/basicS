@@ -6,6 +6,7 @@ import {
   Sun,
   Database,
   CheckCircle2,
+  AlertCircle,
   Key,
   Layers,
 } from 'lucide-react'
@@ -14,15 +15,34 @@ import { useTheme } from '../context/ThemeContext'
 import { databaseStatus } from '../services/supabaseClient'
 
 export function SettingsPage() {
-  const { role, setRole, user } = useDashboard()
+  const { role, setRole, canSwitchRole, user, isAuthenticated, updateProfileName } = useDashboard()
   const { isDark, toggleTheme } = useTheme()
 
   const [savedSuccess, setSavedSuccess] = useState(false)
-  const [profileName, setProfileName] = useState(user.name)
-  const [profileEmail, setProfileEmail] = useState(user.email)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [editedName, setEditedName] = useState<string | null>(null)
+  const [editedEmail, setEditedEmail] = useState<string | null>(null)
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const profileName = editedName ?? user.name
+  const profileEmail = editedEmail ?? user.email
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSaveError(null)
+    setSavedSuccess(false)
+
+    if (isAuthenticated) {
+      setSaving(true)
+      const res = await updateProfileName(profileName)
+      setSaving(false)
+      if (!res.ok) {
+        setSaveError(res.error || 'Could not update profile.')
+        return
+      }
+      setEditedName(null)
+    }
+
     setSavedSuccess(true)
     setTimeout(() => {
       setSavedSuccess(false)
@@ -64,7 +84,7 @@ export function SettingsPage() {
               </span>
             </div>
 
-            <form onSubmit={handleSaveProfile} className="space-y-4">
+            <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4">
               <div className="flex items-center gap-4">
                 <div className="w-16 h-16 rounded-2xl bg-teal/15 text-teal font-extrabold text-xl flex items-center justify-center border border-teal/30 shrink-0">
                   {user.avatar}
@@ -76,6 +96,13 @@ export function SettingsPage() {
                 </div>
               </div>
 
+              {saveError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{saveError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">
@@ -84,7 +111,7 @@ export function SettingsPage() {
                   <input
                     type="text"
                     value={profileName}
-                    onChange={(e) => setProfileName(e.target.value)}
+                    onChange={(e) => setEditedName(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
                   />
                 </div>
@@ -95,9 +122,14 @@ export function SettingsPage() {
                   </label>
                   <input
                     type="email"
+                    disabled={isAuthenticated}
                     value={profileEmail}
-                    onChange={(e) => setProfileEmail(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
+                    onChange={(e) => setEditedEmail(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-light text-xs focus:outline-none focus:border-teal ${
+                      isAuthenticated
+                        ? 'bg-slate-100 dark:bg-navy-card text-slate-400 cursor-not-allowed'
+                        : 'bg-slate-50 dark:bg-navy-dark text-navy dark:text-canvas'
+                    }`}
                   />
                 </div>
               </div>
@@ -119,9 +151,10 @@ export function SettingsPage() {
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-teal text-white text-xs font-bold hover:bg-teal-dark transition-colors cursor-pointer"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-teal text-white text-xs font-bold hover:bg-teal-dark transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  Save Profile Changes
+                  {saving ? 'Saving...' : 'Save Profile Changes'}
                 </button>
               </div>
             </form>
@@ -141,34 +174,42 @@ export function SettingsPage() {
                     Active Portal Role
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Switch between Academic Director (Admin) and Engineering Scholar (Student)
+                    {canSwitchRole
+                      ? 'Switch between Academic Director (Admin) and Engineering Scholar (Student)'
+                      : 'Authenticated accounts are locked to their assigned database role (student).'}
                   </div>
                 </div>
 
-                <div className="flex items-center bg-white dark:bg-navy p-1 rounded-lg border border-slate-200 dark:border-navy-light shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setRole('student')}
-                    className={`px-3 py-1 rounded text-xs font-bold transition-colors cursor-pointer ${
-                      role === 'student'
-                        ? 'bg-teal text-white shadow-xs'
-                        : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
-                    }`}
-                  >
-                    Student
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole('admin')}
-                    className={`px-3 py-1 rounded text-xs font-bold transition-colors cursor-pointer ${
-                      role === 'admin'
-                        ? 'bg-teal text-white shadow-xs'
-                        : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
-                    }`}
-                  >
-                    Admin
-                  </button>
-                </div>
+                {canSwitchRole ? (
+                  <div className="flex items-center bg-white dark:bg-navy p-1 rounded-lg border border-slate-200 dark:border-navy-light shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setRole('student')}
+                      className={`px-3 py-1 rounded text-xs font-bold transition-colors cursor-pointer ${
+                        role === 'student'
+                          ? 'bg-teal text-white shadow-xs'
+                          : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
+                      }`}
+                    >
+                      Student
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRole('admin')}
+                      className={`px-3 py-1 rounded text-xs font-bold transition-colors cursor-pointer ${
+                        role === 'admin'
+                          ? 'bg-teal text-white shadow-xs'
+                          : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
+                      }`}
+                    >
+                      Admin
+                    </button>
+                  </div>
+                ) : (
+                  <span className="px-3 py-1 rounded-lg bg-teal/10 text-teal text-xs font-bold capitalize border border-teal/20 shrink-0">
+                    {role}
+                  </span>
+                )}
               </div>
 
               {/* Theme Toggle */}
@@ -252,16 +293,25 @@ export function SettingsPage() {
                   <Layers className="w-3.5 h-3.5 text-teal" /> Schema Entities Prepared:
                 </div>
                 <div className="flex flex-wrap gap-1 text-[10px]">
-                  {['students', 'courses', 'modules', 'assignments', 'test_results', 'calendar_events'].map(
-                    (tbl) => (
-                      <span
-                        key={tbl}
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-dark text-slate-600 dark:text-slate-300 font-mono"
-                      >
-                        {tbl}
-                      </span>
-                    )
-                  )}
+                  {[
+                    'profiles',
+                    'courses',
+                    'modules',
+                    'units',
+                    'lectures',
+                    'study_materials',
+                    'enrollments',
+                    'assignments',
+                    'test_results',
+                    'calendar_events',
+                  ].map((tbl) => (
+                    <span
+                      key={tbl}
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-dark text-slate-600 dark:text-slate-300 font-mono"
+                    >
+                      {tbl}
+                    </span>
+                  ))}
                 </div>
               </div>
             </div>

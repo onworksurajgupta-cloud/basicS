@@ -10,11 +10,11 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      const savedTheme = localStorage.getItem('basicS-theme')
+      const savedTheme = localStorage.getItem('basicS-theme-v2')
       if (savedTheme) {
         return savedTheme === 'dark'
       }
-      return window.matchMedia('(prefers-color-scheme: dark)').matches
+      return false
     }
     return false
   })
@@ -23,10 +23,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement
     if (isDark) {
       root.classList.add('dark')
-      localStorage.setItem('basicS-theme', 'dark')
+      localStorage.setItem('basicS-theme-v2', 'dark')
     } else {
       root.classList.remove('dark')
-      localStorage.setItem('basicS-theme', 'light')
+      localStorage.setItem('basicS-theme-v2', 'light')
     }
   }, [isDark])
 

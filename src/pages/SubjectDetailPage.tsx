@@ -1,20 +1,56 @@
-import { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
-  Download,
+  Eye,
   PlayCircle,
   ChevronRight,
+  CheckCircle2,
+  Sparkles,
+  AlertCircle,
 } from 'lucide-react'
-import { SUBJECTS } from '../data/curriculum'
+import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
+import { PdfStudyViewer } from '../components/PdfStudyViewer'
+import { supabase } from '../services/supabaseClient'
 
 export function SubjectDetailPage() {
   const { subjectId } = useParams<{ subjectId: string }>()
-  const [activeTab, setActiveTab] = useState<'units' | 'materials' | 'practice' | 'tests'>('units')
-  const [expandedUnitId, setExpandedUnitId] = useState<string | null>('bme-u1')
+  const {
+    catalogCourses,
+    enrollments,
+    isAuthenticated,
+    enrollInCourseAction,
+    user,
+  } = useDashboard()
+  const navigate = useNavigate()
 
-  const subject = SUBJECTS.find((s) => s.id === subjectId)
+  const subject = catalogCourses.find((s) => s.id === subjectId)
+
+  const [activeTab, setActiveTab] = useState<'units' | 'materials' | 'practice' | 'tests'>('units')
+  const [expandedState, setExpandedState] = useState<{
+    courseId: string
+    unitId: string | null
+  } | null>(null)
+  const [enrolling, setEnrolling] = useState(false)
+  const [enrollMessage, setEnrollMessage] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
+  const [activeMaterial, setActiveMaterial] = useState<{ id: string; title: string; url: string } | null>(null)
+  const [materialProgress, setMaterialProgress] = useState<Record<string, { open_count: number; total_seconds: number; progress_percent: number }>>({})
+
+  const refreshMaterialProgress = async () => {
+    if (!supabase || !isAuthenticated) return
+    const { data } = await supabase.from('material_reading_progress').select('material_id,open_count,total_seconds,progress_percent').eq('student_id', user.id)
+    setMaterialProgress(Object.fromEntries((data||[]).map(row=>[row.material_id,{open_count:row.open_count,total_seconds:row.total_seconds,progress_percent:row.progress_percent}])))
+  }
+  useEffect(()=>{void refreshMaterialProgress()},[user.id,isAuthenticated])
+
+  const expandedUnitId =
+    expandedState && expandedState.courseId === subject?.id
+      ? expandedState.unitId
+      : (subject?.units[0]?.id ?? null)
 
   if (!subject) {
     return (
@@ -27,7 +63,37 @@ export function SubjectDetailPage() {
     )
   }
 
+  const enrollment = enrollments.find((e) => e.courseId === subject.id)
+  const isEnrolled = Boolean(enrollment)
   const totalLectures = subject.units.reduce((acc, u) => acc + u.lectures.length, 0)
+
+  const handleEnroll = async () => {
+    setEnrollMessage(null)
+
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: `/courses/${subject.id}` } })
+      return
+    }
+
+    setEnrolling(true)
+    const res = await enrollInCourseAction(subject.id)
+    setEnrolling(false)
+
+    if (!res.ok) {
+      setEnrollMessage({
+        type: 'error',
+        text: res.error || 'Could not enroll in this course.',
+      })
+      return
+    }
+
+    setEnrollMessage({
+      type: 'success',
+      text: res.alreadyEnrolled
+        ? `You are already enrolled in ${subject.name}.`
+        : `Successfully enrolled in ${subject.name}!`,
+    })
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-8">
@@ -42,21 +108,67 @@ export function SubjectDetailPage() {
 
       {/* Sober Subject Header */}
       <div className="p-6 bg-white dark:bg-navy-card rounded-xl border border-slate-200 dark:border-navy-light/60 space-y-3">
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-semibold text-teal">{subject.code}</span>
-          <span className="text-slate-400">&bull;</span>
-          <span className="text-slate-500">{subject.level} Level</span>
-          <span className="text-slate-400">&bull;</span>
-          <span className="text-slate-500">Instructor: {subject.instructor}</span>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-teal">{subject.code}</span>
+              <span className="text-slate-400">&bull;</span>
+              <span className="text-slate-500">{subject.level} Level</span>
+              <span className="text-slate-400">&bull;</span>
+              <span className="text-slate-500">Instructor: {subject.instructor}</span>
+            </div>
+
+            <h1 className="text-2xl sm:text-3xl font-bold text-navy dark:text-canvas">
+              {subject.name}
+            </h1>
+
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+              {subject.description}
+            </p>
+          </div>
+
+          <div className="shrink-0">
+            {isEnrolled ? (
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal/15 text-teal border border-teal/30 text-xs font-bold">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Enrolled ({enrollment?.progressPercentage ?? 0}%)</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={enrolling}
+                onClick={() => void handleEnroll()}
+                className={`${BUTTON_STYLES.primary} px-4 py-2.5 text-xs gap-1.5 disabled:opacity-60`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {enrolling
+                    ? 'Enrolling...'
+                    : isAuthenticated
+                    ? 'Enroll in Course'
+                    : 'Sign in to Enroll'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-navy dark:text-canvas">
-          {subject.name}
-        </h1>
-
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
-          {subject.description}
-        </p>
+        {enrollMessage && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
+              enrollMessage.type === 'success'
+                ? 'bg-teal/10 border-teal/30 text-teal-dark dark:text-teal-light'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+            }`}
+          >
+            {enrollMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{enrollMessage.text}</span>
+          </div>
+        )}
 
         {/* Tab Controls */}
         <div className="pt-4 flex flex-wrap gap-1.5 border-t border-slate-100 dark:border-navy-light/30">
@@ -120,8 +232,13 @@ export function SubjectDetailPage() {
             </h3>
 
             <div className="space-y-3">
-              {subject.units.map((unit) => {
-                const isExpanded = expandedUnitId === unit.id || expandedUnitId === null
+              {subject.units.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">Course content will be added soon</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Units and lectures will appear here once the instructor adds them.</p>
+                </div>
+              ) : subject.units.map((unit) => {
+                const isExpanded = expandedUnitId === unit.id
 
                 return (
                   <div
@@ -130,7 +247,12 @@ export function SubjectDetailPage() {
                   >
                     <button
                       type="button"
-                      onClick={() => setExpandedUnitId(isExpanded ? null : unit.id)}
+                      onClick={() =>
+                        setExpandedState({
+                          courseId: subject.id,
+                          unitId: isExpanded ? null : unit.id,
+                        })
+                      }
                       className="w-full p-4 bg-slate-50 dark:bg-navy/60 flex items-center justify-between text-left hover:bg-slate-100 dark:hover:bg-navy transition-colors cursor-pointer"
                     >
                       <div>
@@ -182,7 +304,12 @@ export function SubjectDetailPage() {
             </h3>
 
             <div className="space-y-3">
-              {subject.studyMaterials.map((mat) => (
+              {subject.studyMaterials.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">Study materials will be added soon</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">PDFs and notes will appear here when the instructor uploads them.</p>
+                </div>
+              ) : subject.studyMaterials.map((mat) => (
                 <div
                   key={mat.id}
                   className="p-4 rounded-lg bg-slate-50 dark:bg-navy/40 border border-slate-200 dark:border-navy-light/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -192,16 +319,17 @@ export function SubjectDetailPage() {
                     <h4 className="text-sm font-bold text-navy dark:text-canvas">{mat.title}</h4>
                     <p className="text-slate-500">{mat.description}</p>
                     <span className="text-slate-400">{mat.fileSize} &bull; {mat.pages} Pages</span>
+                    {isAuthenticated && <p className="pt-1 text-[11px] text-slate-500">{materialProgress[mat.id] ? `Opened ${materialProgress[mat.id].open_count}× · Viewed ${Math.floor(materialProgress[mat.id].total_seconds/60)}m ${materialProgress[mat.id].total_seconds%60}s · Read ${materialProgress[mat.id].progress_percent}% · Remaining ${100-materialProgress[mat.id].progress_percent}%` : 'Not opened yet · Read 0% · Remaining 100%'}</p>}
                   </div>
 
-                  <button
+                  {mat.downloadUrl ? <button
                     type="button"
                     className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs shrink-0 self-start sm:self-auto gap-1.5`}
-                    onClick={() => alert(`Downloading "${mat.title}"`)}
+                    onClick={() => setActiveMaterial({ id: mat.id, title: mat.title, url: mat.downloadUrl! })}
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download PDF</span>
-                  </button>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View PDF</span>
+                  </button> : <span className="text-xs text-slate-400">PDF will be added soon</span>}
                 </div>
               ))}
             </div>
@@ -216,7 +344,12 @@ export function SubjectDetailPage() {
             </h3>
 
             <div className="space-y-3">
-              {subject.practiceWork.map((prac, i) => (
+              {subject.practiceWork.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">Practice sets will be added soon</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">You can return here when practice material is available.</p>
+                </div>
+              ) : subject.practiceWork.map((prac, i) => (
                 <div
                   key={prac.id}
                   className="p-4 rounded-lg bg-slate-50 dark:bg-navy/40 border border-slate-200 dark:border-navy-light/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -253,7 +386,12 @@ export function SubjectDetailPage() {
             </h3>
 
             <div className="space-y-3">
-              {subject.tests.map((test) => (
+              {subject.tests.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">Tests will be added soon</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Published tests for this course will appear here.</p>
+                </div>
+              ) : subject.tests.map((test) => (
                 <div
                   key={test.id}
                   className="p-4 rounded-lg bg-slate-50 dark:bg-navy/40 border border-slate-200 dark:border-navy-light/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -278,6 +416,7 @@ export function SubjectDetailPage() {
           </div>
         )}
       </div>
+      {activeMaterial && <PdfStudyViewer key={`${activeMaterial.id}-${activeMaterial.url}`} materialId={activeMaterial.id} title={activeMaterial.title} fileUrl={activeMaterial.url} onClose={()=>{setActiveMaterial(null);void refreshMaterialProgress()}} />}
     </div>
   )
 }

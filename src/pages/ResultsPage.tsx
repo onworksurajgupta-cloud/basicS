@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Award,
   Search,
@@ -6,11 +6,31 @@ import {
 } from 'lucide-react'
 import { SAMPLE_RESULTS } from '../data/resultsData'
 import { BADGE_STYLES } from '../theme/tokens'
+import { supabase } from '../services/supabaseClient'
+import { useDashboard } from '../context/DashboardContext'
+import type { TestResultItem } from '../types/dashboard'
 
 export function ResultsPage() {
   const [searchQuery, setSearchQuery] = useState('')
+  const [savedResults, setSavedResults] = useState<TestResultItem[]>([])
+  const [resultsError, setResultsError] = useState('')
+  const { isAuthenticated, authLoading } = useDashboard()
 
-  const filteredResults = SAMPLE_RESULTS.filter(
+  useEffect(() => {
+    let mounted = true
+    const load = async () => {
+      if (!supabase || !isAuthenticated) return
+      const { data, error } = await supabase.from('test_results').select('id,student_name,student_avatar,test_title,subject_code,score,total_score,percentage,submitted_at,status').order('submitted_at', { ascending: false })
+      if (!mounted) return
+      setResultsError(error?.message || '')
+      setSavedResults((data || []).map(row => ({ id: row.id, studentName: row.student_name, studentAvatar: row.student_avatar || row.student_name.slice(0, 2).toUpperCase(), testTitle: row.test_title, subjectCode: row.subject_code, score: row.score, totalScore: row.total_score, percentage: row.percentage, submittedAt: new Date(row.submitted_at).toLocaleString(), status: row.status === 'Passed' ? 'Passed' : 'Needs Improvement' })))
+    }
+    void load()
+    return () => { mounted = false }
+  }, [isAuthenticated])
+
+  const results = supabase ? savedResults : SAMPLE_RESULTS
+  const filteredResults = results.filter(
     (r) =>
       r.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.testTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -38,8 +58,10 @@ export function ResultsPage() {
         </div>
       </div>
 
+      {supabase && resultsError && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{resultsError}</div>}
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {!supabase && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
           <span className="text-xs text-slate-400 font-semibold uppercase">Average Score</span>
           <div className="text-2xl font-black text-navy dark:text-canvas mt-1">84.5%</div>
@@ -63,7 +85,7 @@ export function ResultsPage() {
           <div className="text-2xl font-black text-teal mt-1">First Class</div>
           <p className="text-[11px] text-slate-400 mt-1">Distinction eligibility active</p>
         </div>
-      </div>
+      </div>}
 
       {/* Search Input */}
       <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
@@ -79,6 +101,7 @@ export function ResultsPage() {
         </div>
       </div>
 
+      {supabase && !authLoading && !isAuthenticated && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Sign in to view your saved test results.</p>}
       {/* Results Table */}
       <div className="rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -150,7 +173,7 @@ export function ResultsPage() {
               ) : (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
-                    No results found matching "{searchQuery}".
+                    {supabase && isAuthenticated ? (searchQuery ? `No results found matching "${searchQuery}".` : 'You have not submitted any tests yet.') : `No results found matching "${searchQuery}".`}
                   </td>
                 </tr>
               )}

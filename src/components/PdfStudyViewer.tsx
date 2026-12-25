@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import * as pdfjs from 'pdfjs-dist'
+import { useDashboard } from '../context/DashboardContext'
+import { supabase } from '../services/supabaseClient'
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+
+type PdfStudyViewerProps = { materialId: string; title: string; fileUrl: string; onClose: () => void }
+type StoredProgress = { open_count: number; total_seconds: number; progress_percent: number }
+
+function PdfPage({ document, pageNumber }: { document: Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>; pageNumber: number }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    let disposed = false
+    let task: ReturnType<Awaited<ReturnType<typeof document.getPage>>['render']> | undefined
+    const draw = async () => {
+      const page = await document.getPage(pageNumber)
+      if (disposed || !canvasRef.current) return
+      const scale = Math.min(1.45, Math.max(0.85, (window.innerWidth - 90) / page.getViewport({ scale: 1 }).width))
+      const viewport = page.getViewport({ scale })
+      const canvas = canvasRef.current
+      const context = canvas.getContext('2d')
+      if (!context) return
+      canvas.width = viewport.width
+      canvas.height = viewport.height
+      task = page.render({ canvas, canvasContext: context, viewport })
+      try { await task.promise } catch (error) { if (!disposed) console.error('PDF page render failed', error) }
+    }
+    void draw()
+    return () => { disposed = true; task?.cancel() }
+  }, [document, pageNumber])
+  return <div data-pdf-page={pageNumber} className="mb-4 flex justify-center"><canvas ref={canvasRef} className="h-auto max-w-full bg-white shadow-md" /></div>
+}
+
+const formatDuration = (seconds: number) => {
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+  return minutes ? `${minutes}m ${remainingSeconds}s` : `${remainingSeconds}s`
+}
+
+export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudyViewerProps) {
+  const { user, isAuthenticated } = useDashboard()
+  const [pdfDocument, setPdfDocument] = useState<Awaited<ReturnType<typeof pdfjs.getDocument>['promise']> | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [progress, setProgress] = useState<StoredProgress>({ open_count: 0, total_seconds: 0, progress_percent: 0 })
+  const [sessionSeconds, setSessionSeconds] = useState(0)
+  const progressRef = useRef(0)
+  const pendingSecondsRef = useRef(0)
+  const hasCountedOpenRef = useRef(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const documentRef = useRef<Awaited<ReturnType<typeof pdfjs.getDocument>['promise']> | null>(null)
+  const loadingTaskRef = useRef<ReturnType<typeof pdfjs.getDocument> | null>(null)
+
+  const record = useCallback(async (seconds: number, percent: number, opened = false) => {
+    if (!supabase || !isAuthenticated) return
+    const { error: saveError } = await supabase.rpc('record_material_reading', {
+      p_material_id: materialId,
+      p_add_seconds: seconds,
+      p_progress_percent: percent,
+      p_opened: opened,
+    })
+    if (saveError) setError(saveError.message)
+  }, [isAuthenticated, materialId])
+
+  useEffect(() => {
+    let disposed = false
+    const open = async () => {
+      if (!isAuthenticated || !supabase) { setError('Sign in to view and track this PDF.'); setLoading(false); return }
+      let url = fileUrl
+      if (!/^https?:\/\//i.test(url)) {
+        const { data, error: signedError } = await supabase.storage.from('study-materials').createSignedUrl(url, 60 * 60, { download: false })
+        if (signedError || !data?.signedUrl) { setError(signedError?.message || 'Could not open this PDF.'); setLoading(false); return }
+        url = data.signedUrl
+      }
+      const prior = await supabase.from('material_reading_progress').select('open_count,total_seconds,progress_percent').eq('student_id', user.id).eq('material_id', materialId).maybeSingle()
+      if (!disposed && prior.data) {
+        const saved = prior.data as StoredProgress
+        setProgress(saved); progressRef.current = saved.progress_percent
+      }
+      if (!hasCountedOpenRef.current) {
+        hasCountedOpenRef.current = true
+        await record(0, prior.data?.progress_percent || 0, true)
+      }
+      if (disposed) return
+      try {
+        const task = pdfjs.getDocument({ url })
+        loadingTaskRef.current = task
+        const loaded = await task.promise
+        if (disposed) { await task.destroy(); return }
+        documentRef.current = loaded
+        setPdfDocument(loaded)
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Could not render this PDF.')
+      } finally {
+        if (!disposed) setLoading(false)
+      }
+    }
+    void open()
+    return () => { disposed = true; void loadingTaskRef.current?.destroy(); loadingTaskRef.current = null; documentRef.current = null }
+  }, [fileUrl, isAuthenticated, materialId, record, user.id])
+
+  const savePending = useCallback(async () => {
+    const seconds = pendingSecondsRef.current
+    pendingSecondsRef.current = 0
+    if (seconds > 0 || progressRef.current > 0) await record(seconds, progressRef.current)
+  }, [record])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || !documentRef.current) return
+      pendingSecondsRef.current += 1
+      setSessionSeconds(value => value + 1)
+      if (pendingSecondsRef.current >= 15) void savePending()
+    }, 1000)
+    const flushWhenHidden = () => { if (document.visibilityState === 'hidden') void savePending() }
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', flushWhenHidden); void savePending() }
+  }, [savePending])
+
+  const updateProgress = () => {
+    const container = scrollRef.current
+    if (!container || container.scrollHeight <= container.clientHeight) return
+    const value = Math.min(100, Math.max(progressRef.current, Math.round(((container.scrollTop + container.clientHeight) / container.scrollHeight) * 100)))
+    progressRef.current = value
+    setProgress(current => ({ ...current, progress_percent: value }))
+  }
+
+  const close = async () => {
+    await savePending()
+    await loadingTaskRef.current?.destroy()
+    loadingTaskRef.current = null
+    documentRef.current = null
+    onClose()
+  }
+
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 sm:p-5" onClick={()=>void close()}><section role="dialog" aria-modal="true" aria-label={`PDF viewer: ${title}`} className="relative flex h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-slate-100" onClick={event=>event.stopPropagation()} onContextMenu={event=>event.preventDefault()}>
+    <header className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="min-w-0"><h2 className="truncate text-sm font-bold text-navy">{title}</h2><p className="text-[10px] text-slate-500">Viewing time {formatDuration(progress.total_seconds + sessionSeconds)} · Opened {progress.open_count + 1} time(s) · Read {progress.progress_percent}% · Remaining {100-progress.progress_percent}%</p></div><button type="button" onClick={()=>void close()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-navy">Close</button></header>
+    {error && <div role="status" className="z-10 bg-amber-50 p-2 text-xs text-amber-900">{error}</div>}
+    {loading && <div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Loading PDF…</div>}
+    {pdfDocument && <div ref={scrollRef} onScroll={updateProgress} onContextMenu={event=>event.preventDefault()} className="relative min-h-0 flex-1 overflow-y-auto px-2 py-4 sm:px-8" style={{ userSelect: 'none' }}>
+      {Array.from({ length: pdfDocument.numPages }, (_, index) => <PdfPage key={index+1} document={pdfDocument} pageNumber={index+1} />)}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 grid place-items-center overflow-hidden"><span className="-rotate-25 whitespace-nowrap rounded bg-white/20 px-3 py-1 text-xl font-bold tracking-widest text-slate-900/25 sm:text-4xl">basicS · {user.name} · {user.email}</span></div>
+      <div className="sticky bottom-2 z-30 mx-auto h-1.5 max-w-2xl overflow-hidden rounded-full bg-slate-300/70"><div className="h-full bg-teal transition-all" style={{width:`${progress.progress_percent}%`}}/></div>
+    </div>}
+  </section></div>
+}

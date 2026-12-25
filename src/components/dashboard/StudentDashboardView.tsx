@@ -10,19 +10,51 @@ import {
   Plus,
   FileCheck2,
   Download,
+  Sparkles,
 } from 'lucide-react'
-import { COURSES, type Subject } from '../../data/curriculum'
+import { type Subject } from '../../data/curriculum'
 import { useDashboard } from '../../context/DashboardContext'
 
 export function StudentDashboardView() {
-  const { events, toggleTaskComplete } = useDashboard()
-  const studentName = 'Alex Mercer'
-  const studentRoll = 'ME-2026-084'
+  const {
+    user,
+    isAuthenticated,
+    catalogCourses,
+    enrollments,
+    enrollmentsLoading,
+    events,
+    toggleTaskComplete,
+  } = useDashboard()
 
-  // Alex is enrolled in 3 core engineering subjects
-  const enrolledCourses = COURSES.filter((c: Subject) =>
-    ['mos', 'mech-vib', 'fea'].includes(c.id)
-  )
+  const demoEnrolled = catalogCourses
+    .filter((c: Subject) => ['mos', 'mech-vib', 'fea'].includes(c.id))
+    .map((course) => ({
+      course,
+      progress: course.id === 'mos' ? 90 : course.id === 'mech-vib' ? 84 : 78,
+    }))
+
+  const realEnrolled = enrollments
+    .map((enr) => {
+      const course = catalogCourses.find((c) => c.id === enr.courseId)
+      return course ? { course, progress: enr.progressPercentage } : null
+    })
+    .filter((entry): entry is { course: Subject; progress: number } => entry !== null)
+
+  const enrolledEntries = isAuthenticated ? realEnrolled : demoEnrolled
+
+  const overallProgress = isAuthenticated
+    ? enrolledEntries.length > 0
+      ? Math.round(
+          enrolledEntries.reduce((sum, item) => sum + item.progress, 0) / enrolledEntries.length
+        )
+      : 0
+    : 86
+
+  const activeTrackSummary = isAuthenticated
+    ? enrolledEntries.length > 0
+      ? enrolledEntries.map((e) => e.course.code).join(', ')
+      : 'Browse catalog to enroll'
+    : 'Solids, Vibration & FEA'
 
   // Today's activities & tasks
   const todayEvents = events.slice(0, 4)
@@ -33,17 +65,34 @@ export function StudentDashboardView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200/60 dark:border-navy-light/40">
         <div>
           <span className="text-xs font-semibold text-teal tracking-wide uppercase">
-            Mechanical Engineering • Term 2026-II
+            Mechanical Engineering &bull; Term 2026-II
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-navy dark:text-canvas tracking-tight mt-1">
-            Welcome back, {studentName}
+            Welcome back, {user.name}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Roll No: <span className="font-mono font-semibold">{studentRoll}</span> • You are 86% through your semester goals.
+            {user.studentId && (
+              <>
+                Roll No: <span className="font-mono font-semibold">{user.studentId}</span> &bull;{' '}
+              </>
+            )}
+            {isAuthenticated
+              ? enrolledEntries.length > 0
+                ? `Enrolled in ${enrolledEntries.length} course${enrolledEntries.length === 1 ? '' : 's'} via Supabase.`
+                : 'Your student account is active. Enroll in a course to begin.'
+              : `You are ${overallProgress}% through your semester goals.`}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
+          {!isAuthenticated && (
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal text-white hover:bg-teal-dark font-semibold text-xs transition-colors"
+            >
+              <span>Sign In / Sign Up</span>
+            </Link>
+          )}
           <Link
             to="/calendar"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal/10 hover:bg-teal text-teal hover:text-white font-semibold text-xs transition-colors"
@@ -61,9 +110,9 @@ export function StudentDashboardView() {
             Enrolled Subjects
           </span>
           <div className="text-2xl font-black text-navy dark:text-canvas mt-2">
-            3 Active Tracks
+            {enrolledEntries.length} Active {enrolledEntries.length === 1 ? 'Track' : 'Tracks'}
           </div>
-          <p className="text-xs text-slate-500 mt-1">Solids, Vibration &amp; FEA</p>
+          <p className="text-xs text-slate-500 mt-1 truncate">{activeTrackSummary}</p>
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 shadow-xs">
@@ -71,10 +120,10 @@ export function StudentDashboardView() {
             Overall Progress
           </span>
           <div className="text-2xl font-black text-teal mt-2">
-            86%
+            {overallProgress}%
           </div>
           <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-navy-dark mt-2 overflow-hidden">
-            <div className="h-full rounded-full bg-teal" style={{ width: '86%' }} />
+            <div className="h-full rounded-full bg-teal" style={{ width: `${overallProgress}%` }} />
           </div>
         </div>
 
@@ -96,18 +145,36 @@ export function StudentDashboardView() {
           <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-navy-light/30">
             <h2 className="text-base font-bold text-navy dark:text-canvas flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-teal" />
-              <span>In-Progress Subjects</span>
+              <span>{isAuthenticated ? 'My Enrolled Courses' : 'In-Progress Subjects'}</span>
             </h2>
             <Link to="/courses" className="text-xs font-semibold text-teal hover:underline flex items-center gap-1">
               All Courses <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          <div className="space-y-3">
-            {enrolledCourses.map((course: Subject) => {
-              const progress = course.id === 'mos' ? 90 : course.id === 'mech-vib' ? 84 : 78
-
-              return (
+          {isAuthenticated && enrollmentsLoading ? (
+            <div className="p-6 rounded-2xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 text-xs text-slate-500">
+              Loading your enrollments...
+            </div>
+          ) : enrolledEntries.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-white dark:bg-navy border border-dashed border-slate-300 dark:border-navy-light/60 text-center space-y-3">
+              <p className="text-sm font-semibold text-navy dark:text-canvas">
+                You haven&apos;t enrolled in any courses yet.
+              </p>
+              <p className="text-xs text-slate-500">
+                Explore the public engineering course catalog to enroll and track your progress.
+              </p>
+              <Link
+                to="/courses"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal text-white hover:bg-teal-dark font-semibold text-xs transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Browse Course Catalog</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {enrolledEntries.map(({ course, progress }) => (
                 <div
                   key={course.id}
                   className="p-5 rounded-2xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 hover:border-teal/60 transition-all shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 group"
@@ -146,9 +213,9 @@ export function StudentDashboardView() {
                     <PlayCircle className="w-3.5 h-3.5" />
                   </Link>
                 </div>
-              )
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Right Column (1 col): Today's Schedule & Tasks */}
@@ -156,7 +223,7 @@ export function StudentDashboardView() {
           <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-navy-light/30">
             <h2 className="text-base font-bold text-navy dark:text-canvas flex items-center gap-2">
               <Calendar className="w-4 h-4 text-teal" />
-              <span>Today's Schedule</span>
+              <span>Today&apos;s Schedule</span>
             </h2>
             <Link to="/calendar" className="text-xs font-semibold text-teal hover:underline">
               Full Agenda &rarr;

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  GraduationCap,
   Sun,
   Moon,
   Menu,
@@ -34,14 +33,11 @@ export function Navbar() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-navy dark:bg-navy-card border border-teal/40 flex items-center justify-center text-teal shadow-xs">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-navy dark:text-canvas">
-              basic<span className="text-teal">S</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-gold inline-block ml-0.5" />
+          <Link to="/" className="flex flex-col leading-tight">
+            <span className="text-xl font-black tracking-tight text-navy dark:text-canvas">
+              basic<span className="text-teal">S</span><span className="text-gold">.</span>
             </span>
+            <span className="text-[9px] font-bold tracking-wide text-slate-500 dark:text-slate-400">for Curious Minds</span>
           </Link>
 
           {/* Desktop Navigation Links */}

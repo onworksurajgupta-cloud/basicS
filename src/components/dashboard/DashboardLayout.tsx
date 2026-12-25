@@ -41,7 +41,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         {/* Subtle Dashboard Footer */}
         <footer className="py-5 px-6 border-t border-slate-200/50 dark:border-navy-light/20 text-center text-xs text-slate-400">
           <p>
-            basic<span className="text-teal font-bold">S</span> LMS • Learn. Practice. Perform. • Demo Mode Active
+            basic<span className="text-teal font-bold">S</span><span className="text-gold">.</span> • for Curious Minds • Demo Mode Active
           </p>
         </footer>
       </div>

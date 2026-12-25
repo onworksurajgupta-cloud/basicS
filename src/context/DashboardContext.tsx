@@ -1,16 +1,57 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  type ReactNode,
+} from 'react'
 import type {
   UserRole,
   UserProfile,
   CalendarEventItem,
   NotificationItem,
+  EnrollmentItem,
 } from '../types/dashboard'
+import { COURSES, type Subject } from '../data/curriculum'
 import { INITIAL_CALENDAR_EVENTS } from '../data/eventsData'
+import {
+  supabase,
+  isSupabaseConfigured,
+  fetchOrProvisionStudentProfile,
+  getCourseCatalog,
+  getMyEnrollments,
+  enrollInCourse,
+  signOutUser,
+  updateOwnProfileName,
+} from '../services/supabaseClient'
 
 interface DashboardContextType {
   role: UserRole
   setRole: (role: UserRole) => void
+  canSwitchRole: boolean
   user: UserProfile
+  isAuthenticated: boolean
+  authLoading: boolean
+  authError?: string
+  supabaseConfigured: boolean
+  signOut: () => Promise<void>
+  applyAuthenticatedProfile: (profile: UserProfile) => Promise<void>
+  updateProfileName: (name: string) => Promise<{ ok: boolean; error?: string }>
+  catalogCourses: Subject[]
+  catalogSource: 'supabase' | 'demo'
+  catalogLoading: boolean
+  catalogError?: string
+  refreshCatalog: () => Promise<void>
+  enrollments: EnrollmentItem[]
+  enrollmentsLoading: boolean
+  enrollmentsError?: string
+  refreshEnrollments: () => Promise<void>
+  enrollInCourseAction: (courseId: string) => Promise<{
+    ok: boolean
+    alreadyEnrolled?: boolean
+    error?: string
+  }>
   sidebarCollapsed: boolean
   toggleSidebar: () => void
   selectedDate: string
@@ -84,7 +125,20 @@ const getTodayString = () => {
 }
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<UserRole>('student')
+  const [demoRole, setDemoRole] = useState<UserRole>('student')
+  const [authProfile, setAuthProfile] = useState<UserProfile | null>(null)
+  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase))
+  const [authError, setAuthError] = useState<string | undefined>(undefined)
+
+  const [catalogCourses, setCatalogCourses] = useState<Subject[]>(COURSES)
+  const [catalogSource, setCatalogSource] = useState<'supabase' | 'demo'>('demo')
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(Boolean(supabase))
+  const [catalogError, setCatalogError] = useState<string | undefined>(undefined)
+
+  const [enrollments, setEnrollments] = useState<EnrollmentItem[]>([])
+  const [enrollmentsLoading, setEnrollmentsLoading] = useState<boolean>(false)
+  const [enrollmentsError, setEnrollmentsError] = useState<string | undefined>(undefined)
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString)
   const [events, setEvents] = useState<CalendarEventItem[]>(() => {
@@ -99,6 +153,116 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS)
   const [searchQuery, setSearchQuery] = useState('')
 
+  const refreshCatalog = useCallback(async () => {
+    setCatalogLoading(true)
+    const result = await getCourseCatalog()
+    setCatalogCourses(result.courses)
+    setCatalogSource(result.source)
+    setCatalogError(result.error)
+    setCatalogLoading(false)
+  }, [])
+
+  const loadEnrollmentsForUser = useCallback(async (studentId: string) => {
+    setEnrollmentsLoading(true)
+    const result = await getMyEnrollments(studentId)
+    setEnrollments(result.enrollments)
+    setEnrollmentsError(result.error)
+    setEnrollmentsLoading(false)
+  }, [])
+
+  const refreshEnrollments = useCallback(async () => {
+    if (!authProfile) {
+      setEnrollments([])
+      return
+    }
+    await loadEnrollmentsForUser(authProfile.id)
+  }, [authProfile, loadEnrollmentsForUser])
+
+  // Load public course catalog on mount
+  useEffect(() => {
+    const client = supabase
+    if (!client) return
+
+    let mounted = true
+    void getCourseCatalog().then((result) => {
+      if (!mounted) return
+      setCatalogCourses(result.courses)
+      setCatalogSource(result.source)
+      setCatalogError(result.error)
+      setCatalogLoading(false)
+    })
+
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  // Bootstrap and subscribe to Supabase Auth session
+  useEffect(() => {
+    const client = supabase
+    if (!client) return
+
+    let mounted = true
+
+    const syncSession = async () => {
+      const { data, error } = await client.auth.getSession()
+      if (!mounted) return
+
+      if (error) {
+        setAuthError(error.message)
+      }
+
+      const sessionUser = data.session?.user
+      if (sessionUser) {
+        const { profile, error: profileError } = await fetchOrProvisionStudentProfile(sessionUser)
+        if (!mounted) return
+        setAuthProfile(profile)
+        setAuthError(profileError)
+        if (profile) {
+          await loadEnrollmentsForUser(profile.id)
+        } else {
+          setEnrollments([])
+        }
+      } else {
+        setAuthProfile(null)
+        setEnrollments([])
+      }
+      if (mounted) setAuthLoading(false)
+    }
+
+    void syncSession()
+
+    const { data: listener } = client.auth.onAuthStateChange((event, session) => {
+      if (!mounted || event === 'INITIAL_SESSION') return
+      const sessionUser = session?.user
+      if (!sessionUser) {
+        setAuthProfile(null)
+        setAuthError(undefined)
+        setEnrollments([])
+        setAuthLoading(false)
+        return
+      }
+
+      void (async () => {
+        const { profile, error: profileError } = await fetchOrProvisionStudentProfile(sessionUser)
+        if (!mounted) return
+        setAuthProfile(profile)
+        setAuthError(profileError)
+        if (profile) {
+          await loadEnrollmentsForUser(profile.id)
+        } else {
+          setEnrollments([])
+        }
+        if (mounted) setAuthLoading(false)
+      })()
+    })
+
+    return () => {
+      mounted = false
+      listener.subscription.unsubscribe()
+    }
+  }, [loadEnrollmentsForUser])
+
   // Sync events to localStorage on change
   useEffect(() => {
     try {
@@ -108,10 +272,87 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
   }, [events])
 
-  const user = role === 'admin' ? ADMIN_USER : STUDENT_USER
+  const isAuthenticated = Boolean(authProfile)
+  const canSwitchRole = (!isSupabaseConfigured && !isAuthenticated) || authProfile?.role === 'admin'
+  const role: UserRole = authProfile
+    ? authProfile.role === 'admin'
+      ? demoRole
+      : 'student'
+    : isSupabaseConfigured
+    ? 'student'
+    : demoRole
+
+  const user: UserProfile = authProfile ?? (role === 'admin' ? ADMIN_USER : STUDENT_USER)
 
   const setRole = (newRole: UserRole) => {
-    setRoleState(newRole)
+    // Only allow role switching in unconfigured demo mode or for verified admin accounts.
+    if (isSupabaseConfigured && (!authProfile || authProfile.role !== 'admin')) {
+      return
+    }
+    if (authProfile && authProfile.role !== 'admin') {
+      return
+    }
+    setDemoRole(newRole)
+  }
+
+  const applyAuthenticatedProfile = async (profile: UserProfile) => {
+    setAuthError(undefined)
+    setAuthProfile(profile)
+    setDemoRole(profile.role)
+    await loadEnrollmentsForUser(profile.id)
+  }
+
+  const signOut = async () => {
+    await signOutUser()
+    setAuthProfile(null)
+    setAuthError(undefined)
+    setEnrollments([])
+    setDemoRole('student')
+  }
+
+  const updateProfileName = async (name: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!authProfile) {
+      return { ok: false, error: 'Sign in with Supabase to save profile updates.' }
+    }
+    const { profile, error } = await updateOwnProfileName(authProfile.id, name)
+    if (error || !profile) {
+      return { ok: false, error: error || 'Failed to update profile.' }
+    }
+    setAuthProfile(profile)
+    return { ok: true }
+  }
+
+  const enrollInCourseAction = async (
+    courseId: string
+  ): Promise<{ ok: boolean; alreadyEnrolled?: boolean; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        ok: false,
+        error: 'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.',
+      }
+    }
+    if (!authProfile) {
+      return {
+        ok: false,
+        error: 'Please sign in as a student to enroll in this course.',
+      }
+    }
+
+    const result = await enrollInCourse(authProfile.id, courseId)
+    if (result.error) {
+      return { ok: false, error: result.error }
+    }
+
+    if (result.enrollment) {
+      setEnrollments((prev) => {
+        const exists = prev.some((e) => e.courseId === result.enrollment!.courseId)
+        return exists
+          ? prev.map((e) => (e.courseId === result.enrollment!.courseId ? result.enrollment! : e))
+          : [result.enrollment!, ...prev]
+      })
+    }
+
+    return { ok: true, alreadyEnrolled: result.alreadyEnrolled }
   }
 
   const toggleSidebar = () => {
@@ -151,7 +392,25 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       value={{
         role,
         setRole,
+        canSwitchRole,
         user,
+        isAuthenticated,
+        authLoading,
+        authError,
+        supabaseConfigured: isSupabaseConfigured,
+        signOut,
+        applyAuthenticatedProfile,
+        updateProfileName,
+        catalogCourses,
+        catalogSource,
+        catalogLoading,
+        catalogError,
+        refreshCatalog,
+        enrollments,
+        enrollmentsLoading,
+        enrollmentsError,
+        refreshEnrollments,
+        enrollInCourseAction,
         sidebarCollapsed,
         toggleSidebar,
         selectedDate,

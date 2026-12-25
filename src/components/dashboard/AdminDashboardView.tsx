@@ -12,9 +12,11 @@ import {
 } from 'lucide-react'
 import { SAMPLE_STUDENTS } from '../../data/studentsData'
 import { SAMPLE_RESULTS } from '../../data/resultsData'
-import { COURSES, type Subject } from '../../data/curriculum'
+import { type Subject } from '../../data/curriculum'
+import { useDashboard } from '../../context/DashboardContext'
 
 export function AdminDashboardView() {
+  const { catalogCourses } = useDashboard()
   const totalStudents = 3420
   const activeTestsCount = 12
 
@@ -105,7 +107,7 @@ export function AdminDashboardView() {
           </div>
 
           <div className="space-y-4 pt-1">
-            {COURSES.map((course: Subject) => {
+            {catalogCourses.map((course: Subject) => {
               const avgScore = course.id === 'mos' ? 88 : course.id === 'mech-vib' ? 82 : course.id === 'fea' ? 79 : 91
 
               return (
