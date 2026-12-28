@@ -441,7 +441,7 @@ export async function getCourseCatalog(): Promise<{
   ])
 
   if (coursesRes.error) {
-    return { courses: COURSES, source: 'demo', error: coursesRes.error.message }
+    return { courses: [], source: 'supabase', error: coursesRes.error.message }
   }
 
   const courseRows = (coursesRes.data || []) as CourseRow[]

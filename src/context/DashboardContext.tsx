@@ -139,8 +139,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase))
   const [authError, setAuthError] = useState<string | undefined>(undefined)
 
-  const [catalogCourses, setCatalogCourses] = useState<Subject[]>(COURSES)
-  const [catalogSource, setCatalogSource] = useState<'supabase' | 'demo'>('demo')
+  const [catalogCourses, setCatalogCourses] = useState<Subject[]>(isSupabaseConfigured ? [] : COURSES)
+  const [catalogSource, setCatalogSource] = useState<'supabase' | 'demo'>(isSupabaseConfigured ? 'supabase' : 'demo')
   const [catalogLoading, setCatalogLoading] = useState<boolean>(Boolean(supabase))
   const [catalogError, setCatalogError] = useState<string | undefined>(undefined)
 
