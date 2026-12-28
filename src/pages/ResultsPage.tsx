@@ -12,7 +12,8 @@ export function ResultsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [savedResults, setSavedResults] = useState<TestResultItem[]>([])
   const [resultsError, setResultsError] = useState('')
-  const { isAuthenticated, authLoading } = useDashboard()
+  const { role, isAuthenticated, authLoading } = useDashboard()
+  const isAdminView = role === 'admin'
 
   useEffect(() => {
     let mounted = true
@@ -42,10 +43,12 @@ export function ResultsPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy dark:text-canvas flex items-center gap-2">
             <Award className="w-6 h-6 text-teal" />
-            Diagnostic Results &amp; Academic Benchmarks
+            {isAdminView ? 'Results' : 'My Results'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Verified assessment scores, accuracy percentages, and performance breakdowns.
+            {isAdminView
+              ? 'All submitted student assessment scores and accuracy breakdowns.'
+              : 'Your verified test scores, accuracy percentages, and performance breakdowns.'}
           </p>
         </div>
 

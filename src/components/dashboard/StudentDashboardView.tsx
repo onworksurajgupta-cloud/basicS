@@ -312,21 +312,21 @@ export function StudentDashboardView() {
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 text-navy dark:text-canvas hover:border-teal font-semibold transition-colors shadow-xs"
         >
           <FileCheck2 className="w-3.5 h-3.5 text-gold" />
-          <span>Take Diagnostic Tests</span>
+          <span>Take Tests</span>
         </Link>
         <Link
           to="/study-materials"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 text-navy dark:text-canvas hover:border-teal font-semibold transition-colors shadow-xs"
         >
           <Download className="w-3.5 h-3.5 text-teal" />
-          <span>Formula Sheets &amp; Notes</span>
+          <span>My Study Materials</span>
         </Link>
         <Link
           to="/online-class"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-navy border border-slate-200/80 dark:border-navy-light/40 text-navy dark:text-canvas hover:border-teal font-semibold transition-colors shadow-xs"
         >
           <Video className="w-3.5 h-3.5 text-blue-500" />
-          <span>Google Meet Class Schedule</span>
+          <span>Live &amp; Recorded Classes</span>
         </Link>
       </div>
     </div>

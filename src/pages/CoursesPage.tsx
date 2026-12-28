@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, CheckCircle2, Database, Sparkles, AlertCircle } from 'lucide-react'
+import { Search, CheckCircle2, Database, Sparkles, AlertCircle, Plus } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
 
 export function CoursesPage() {
   const {
+    role,
     catalogCourses,
     catalogSource,
     catalogLoading,
@@ -15,6 +16,7 @@ export function CoursesPage() {
     isAdminAccount,
     enrollInCourseAction,
   } = useDashboard()
+  const isAdminView = role === 'admin'
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -71,27 +73,40 @@ export function CoursesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-bold text-navy dark:text-canvas">
-            Engineering Courses
+            {isAdminView ? 'Courses Offered' : 'My Courses'}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Structured curriculum covering Units, Lectures, Study Materials, and Practice Sets.
+            {isAdminView
+              ? 'Courses currently offered to students. Add, edit, or remove courses from Add / Remove Content.'
+              : 'Browse available courses, enroll, and continue your lessons.'}
           </p>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold self-start sm:self-auto border ${
-            catalogSource === 'supabase'
-              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-              : 'bg-slate-100 dark:bg-navy-card text-slate-500 border-slate-200 dark:border-navy-light/50'
-          }`}
-        >
-          <Database className="w-3.5 h-3.5" />
-          {catalogLoading
-            ? 'Loading Catalog...'
-            : catalogSource === 'supabase'
-            ? 'Live Supabase Catalog'
-            : 'Empty Catalog'}
-        </span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {isAdminView && (
+            <Link
+              to="/admin"
+              className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs gap-1.5 whitespace-nowrap`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add / Remove Courses</span>
+            </Link>
+          )}
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+              catalogSource === 'supabase'
+                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                : 'bg-slate-100 dark:bg-navy-card text-slate-500 border-slate-200 dark:border-navy-light/50'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" />
+            {catalogLoading
+              ? 'Loading Catalog...'
+              : catalogSource === 'supabase'
+              ? 'Live Supabase Catalog'
+              : 'Empty Catalog'}
+          </span>
+        </div>
       </div>
 
       {catalogError && (
@@ -154,13 +169,28 @@ export function CoursesPage() {
         {filteredSubjects.length === 0 && !catalogLoading && (
           <div className="rounded-xl border border-slate-200 dark:border-navy-light/50 bg-white dark:bg-navy-card p-8 text-center">
             <h2 className="text-base font-bold text-navy dark:text-canvas">
-              {searchQuery ? 'No matching courses' : 'Courses are being prepared'}
+              {searchQuery
+                ? 'No matching courses'
+                : isAdminView
+                ? 'No courses offered yet'
+                : 'Courses are being prepared'}
             </h2>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               {searchQuery
                 ? 'Try another course name or code.'
+                : isAdminView
+                ? 'Add your first course or remove old ones from Add / Remove Content.'
                 : 'New courses will appear here when the academic team adds them.'}
             </p>
+            {isAdminView && !searchQuery && (
+              <Link
+                to="/admin"
+                className={`${BUTTON_STYLES.primary} mt-4 px-4 py-2 text-xs gap-1.5`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add a Course</span>
+              </Link>
+            )}
           </div>
         )}
         {filteredSubjects.map((sub) => {

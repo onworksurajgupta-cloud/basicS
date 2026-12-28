@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Calendar, Clock, ExternalLink, Video } from 'lucide-react'
 import { BUTTON_STYLES } from '../theme/tokens'
 import { supabase } from '../services/supabaseClient'
+import { useDashboard } from '../context/DashboardContext'
 
 type ClassRow = { id: string; title: string; subject: string; subject_code: string; instructor: string; class_date: string; class_time: string; status: 'Live Now' | 'Scheduled' | 'Completed'; google_meet_url: string | null; description: string | null }
 type RecordingRow = { id: string; title: string; duration: string | null; video_url: string | null }
 
 export function OnlineClassPage() {
+  const { role } = useDashboard()
+  const isAdminView = role === 'admin'
   const [classes, setClasses] = useState<ClassRow[]>([])
   const [recordings, setRecordings] = useState<RecordingRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -29,9 +33,20 @@ export function OnlineClassPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-10 px-4 py-10 sm:px-6">
-      <header className="space-y-1.5">
-        <h1 className="text-2xl font-bold text-navy dark:text-canvas sm:text-3xl">Online Classes</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Scheduled classes and recorded lectures added by your admin.</p>
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-bold text-navy dark:text-canvas sm:text-3xl">{isAdminView ? 'History' : 'Live & Recorded Classes'}</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {isAdminView
+              ? 'Review past recorded sessions and scheduled live classes.'
+              : 'Scheduled live sessions and recorded lectures for your courses.'}
+          </p>
+        </div>
+        {isAdminView && (
+          <Link to="/calendar" className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs self-start sm:self-auto`}>
+            Schedule Class in Calendar
+          </Link>
+        )}
       </header>
 
       <section className="space-y-4">

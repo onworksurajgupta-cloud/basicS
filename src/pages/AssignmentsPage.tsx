@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   FileText,
   CheckCircle2,
@@ -100,16 +101,27 @@ export function AssignmentsPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy dark:text-canvas flex items-center gap-2">
             <FileText className="w-6 h-6 text-teal" />
-            Engineering Assignments &amp; Problem Sets
+            {role === 'admin' ? 'Assignments to be given' : 'My Assignments'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Solve numericals, tensor calculations, and finite element derivations to build hands-on mastery.
+            {role === 'admin'
+              ? 'Manage assignments to give to students and schedule due dates in the Calendar.'
+              : 'View your assigned coursework, due dates, and submission status.'}
           </p>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5">
-          {(['All', 'Pending', 'Submitted'] as const).map((status) => (
+        {/* Filter Pills & Admin Action */}
+        <div className="flex flex-wrap items-center gap-2">
+          {role === 'admin' && (
+            <Link
+              to="/calendar"
+              className="px-3 py-1.5 rounded-lg bg-teal text-white text-xs font-bold hover:bg-teal-dark transition-colors"
+            >
+              Schedule Due Date
+            </Link>
+          )}
+          <div className="flex items-center gap-1.5">
+            {(['All', 'Pending', 'Submitted'] as const).map((status) => (
             <button
               key={status}
               type="button"
@@ -122,7 +134,8 @@ export function AssignmentsPage() {
             >
               {status}
             </button>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
 
@@ -204,7 +217,11 @@ export function AssignmentsPage() {
       </div> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500 dark:border-navy-light dark:bg-navy-card">
         <FileText className="mx-auto h-8 w-8 text-slate-300" />
         <h2 className="mt-3 font-semibold text-navy dark:text-canvas">No assignments yet</h2>
-        <p className="mt-1 text-sm">Assignments will appear here after an admin adds them.</p>
+        <p className="mt-1 text-sm">
+          {role === 'admin'
+            ? 'Schedule upcoming assignment deadlines in the Calendar or manage course content.'
+            : 'Assignments will appear here after an admin adds them.'}
+        </p>
       </div>}
 
       {/* Submission Modal */}

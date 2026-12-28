@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Award,
   Search,
+  Plus,
 } from 'lucide-react'
 import { type Subject, type StudyMaterialItem } from '../data/curriculum'
 import { useDashboard } from '../context/DashboardContext'
@@ -11,7 +13,8 @@ import { supabase } from '../services/supabaseClient'
 type ReadingStats = { open_count: number; total_seconds: number; progress_percent: number }
 
 export function StudyMaterialsPage() {
-  const { catalogCourses, user, isAuthenticated } = useDashboard()
+  const { role, catalogCourses, user, isAuthenticated } = useDashboard()
+  const isAdminView = role === 'admin'
   const [searchQuery, setSearchQuery] = useState('')
   const [pdfViewer, setPdfViewer] = useState<{ materialId: string; title: string; url: string } | null>(null)
   const [readingStats, setReadingStats] = useState<Record<string, ReadingStats>>({})
@@ -44,13 +47,24 @@ export function StudyMaterialsPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy dark:text-canvas flex items-center gap-2">
             <Award className="w-6 h-6 text-teal" />
-            Study Materials &amp; Reference Formula Sheets
+            {isAdminView ? 'Study materials to be given' : 'My Study Materials'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Course files and notes added by your academic team.
+            {isAdminView
+              ? 'Upload PDFs, add resource links, or remove materials for your courses.'
+              : 'Course PDFs and notes shared by your academic team.'}
           </p>
         </div>
 
+        {isAdminView && (
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add / Remove Materials</span>
+          </Link>
+        )}
       </div>
 
       {/* Search Bar */}
@@ -71,10 +85,23 @@ export function StudyMaterialsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {allMaterials.length === 0 && (
           <div className="md:col-span-2 rounded-xl border border-dashed border-slate-300 dark:border-navy-light/50 bg-white dark:bg-navy-card p-8 text-center">
-            <h2 className="text-sm font-bold text-navy dark:text-canvas">Study materials will be added soon</h2>
+            <h2 className="text-sm font-bold text-navy dark:text-canvas">
+              {isAdminView ? 'No study materials added yet' : 'Study materials will be added soon'}
+            </h2>
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Course PDFs and notes will appear here after the academic team adds them.
+              {isAdminView
+                ? 'Upload a PDF or paste a link in Add / Remove Content to give study materials to students.'
+                : 'Course PDFs and notes will appear here after the academic team adds them.'}
             </p>
+            {isAdminView && (
+              <Link
+                to="/admin"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Study Material</span>
+              </Link>
+            )}
           </div>
         )}
         {allMaterials.map((mat) => (

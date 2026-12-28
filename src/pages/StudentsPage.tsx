@@ -54,10 +54,10 @@ export function StudentsPage() {
     <div className="space-y-6">
       <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 dark:border-navy-light/40 sm:flex-row sm:items-center">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-navy dark:text-canvas"><Users className="h-6 w-6 text-teal" />Students</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Only accounts that actually sign up appear here. Enrollments are listed after students join a course.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-navy dark:text-canvas"><Users className="h-6 w-6 text-teal" />Students Enrolled</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Signed-up students and the courses they are enrolled in.</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-teal/20 bg-teal/10 px-3 py-1.5 text-xs font-bold text-teal"><Users className="h-4 w-4" />{students.length} students</span>
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-teal/20 bg-teal/10 px-3 py-1.5 text-xs font-bold text-teal"><Users className="h-4 w-4" />{students.length} enrolled</span>
       </header>
 
       <div className="relative rounded-xl border border-slate-200 bg-white p-4 dark:border-navy-light/50 dark:bg-navy">
