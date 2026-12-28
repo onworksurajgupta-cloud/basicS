@@ -296,6 +296,31 @@ export async function signInWithEmail(params: {
   return fetchOrProvisionStudentProfile(data.user)
 }
 
+/** Starts Google OAuth and returns the visitor to a same-origin app route. */
+export async function signInWithGoogle(redirectTo: string): Promise<{ error?: string }> {
+  if (!supabase) {
+    return {
+      error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first.',
+    }
+  }
+
+  let destination: URL
+  try {
+    destination = new URL(redirectTo, window.location.origin)
+  } catch {
+    destination = new URL('/courses', window.location.origin)
+  }
+  if (destination.origin !== window.location.origin) {
+    destination = new URL('/courses', window.location.origin)
+  }
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: destination.toString() },
+  })
+  return error ? { error: error.message } : {}
+}
+
 export async function signOutUser(): Promise<{ error?: string }> {
   if (!supabase) return {}
   const { error } = await supabase.auth.signOut()

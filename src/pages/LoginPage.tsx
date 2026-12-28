@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { BUTTON_STYLES } from '../theme/tokens'
 import { useDashboard } from '../context/DashboardContext'
-import { signInWithEmail, signUpStudent } from '../services/supabaseClient'
+import { signInWithEmail, signInWithGoogle, signUpStudent } from '../services/supabaseClient'
 
 export function LoginPage() {
   const {
@@ -39,6 +39,25 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [infoMsg, setInfoMsg] = useState<string | null>(null)
+
+  const handleGoogleAuth = async () => {
+    setErrorMsg(null)
+    setInfoMsg(null)
+    if (!supabaseConfigured) {
+      setErrorMsg('Google sign-in is not configured yet. Please try again later.')
+      return
+    }
+
+    setSubmitting(true)
+    const destination = new URL(redirectTo, window.location.origin)
+    const result = await signInWithGoogle(
+      destination.origin === window.location.origin ? destination.toString() : `${window.location.origin}/courses`
+    )
+    if (result.error) {
+      setErrorMsg(result.error)
+      setSubmitting(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -236,6 +255,26 @@ export function LoginPage() {
           >
             Sign Up
           </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleGoogleAuth()}
+          disabled={submitting || !supabaseConfigured}
+          className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white py-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-navy-light dark:bg-navy dark:text-slate-100 dark:hover:bg-navy-light/30"
+        >
+          <svg aria-hidden="true" viewBox="0 0 48 48" className="h-4 w-4">
+            <path fill="#FFC107" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.9 6.1-15Z" />
+            <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z" />
+            <path fill="#4A90E2" d="M12.6 27.7a12 12 0 0 1 0-7.4V15H5.8a20 20 0 0 0 0 18l6.8-5.3Z" />
+            <path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15l6.8 5.3C14.2 15.6 18.7 12 24 12Z" />
+          </svg>
+          {submitting ? 'Connecting to Google…' : 'Continue with Google'}
+        </button>
+        <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="h-px flex-1 bg-slate-200 dark:bg-navy-light" />
+          or use email and password
+          <span className="h-px flex-1 bg-slate-200 dark:bg-navy-light" />
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
