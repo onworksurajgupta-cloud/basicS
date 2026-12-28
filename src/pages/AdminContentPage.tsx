@@ -84,7 +84,7 @@ export function AdminContentPage() {
   useEffect(() => { void load() }, [load])
 
   if (authLoading) return <div className="p-8 text-slate-500">Loading admin access…</div>
-  if (!isAuthenticated || role !== 'admin') return <section className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-navy-light dark:bg-navy-card"><h1 className="text-xl font-bold text-navy dark:text-canvas">Admin access required</h1><p className="mt-2 text-sm text-slate-500">Sign in with the administrator account to manage courses, materials, and tests.</p><Link className="mt-4 inline-block rounded-lg bg-teal px-4 py-2 text-sm font-bold text-white" to="/login">Sign in</Link></section>
+  if (!isAuthenticated || role !== 'admin') return <section className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-navy-light dark:bg-navy-card"><h1 className="text-xl font-bold text-navy dark:text-canvas">Admin access required</h1><p className="mt-2 text-sm text-slate-500">Only the separately approved administrator account can manage courses, materials, and tests.</p><Link className="mt-4 inline-block rounded-lg bg-teal px-4 py-2 text-sm font-bold text-white" to="/admin/login">Admin sign in</Link></section>
   if (!supabase) return <div className="p-8">Connect Supabase before using the admin panel.</div>
 
   const saveCourse = async (event: FormEvent) => {

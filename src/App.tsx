@@ -18,6 +18,7 @@ import { ContactPage } from './pages/ContactPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { AdminContentPage } from './pages/AdminContentPage'
+import { AdminLoginPage } from './pages/AdminLoginPage'
 
 export default function App() {
   return (
@@ -33,6 +34,7 @@ export default function App() {
               <Route path="/online-class" element={<OnlineClassPage />} />
               <Route path="/take-tests" element={<TakeTestsPage />} />
               <Route path="/admin" element={<AdminContentPage />} />
+              <Route path="/admin/login" element={<AdminLoginPage />} />
               <Route path="/assignments" element={<AssignmentsPage />} />
               <Route path="/study-materials" element={<StudyMaterialsPage />} />
               <Route path="/results" element={<ResultsPage />} />
