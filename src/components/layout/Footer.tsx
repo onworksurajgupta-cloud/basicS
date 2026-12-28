@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom'
-import { SUBJECTS } from '../../data/curriculum'
 
 export function Footer() {
   return (
@@ -19,19 +18,13 @@ export function Footer() {
             </p>
           </div>
 
-          {/* Subjects */}
+          {/* Courses */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-navy dark:text-canvas mb-3">
               Courses
             </h4>
             <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
-              {SUBJECTS.map((s) => (
-                <li key={s.id}>
-                  <Link to={`/courses/${s.id}`} className="hover:text-teal transition-colors">
-                    {s.name}
-                  </Link>
-                </li>
-              ))}
+              <li><Link to="/courses" className="hover:text-teal transition-colors">Browse courses</Link></li>
             </ul>
           </div>
 

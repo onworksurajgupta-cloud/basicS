@@ -13,7 +13,6 @@ import {
 } from 'lucide-react'
 import { useDashboard } from '../../context/DashboardContext'
 import { BUTTON_STYLES } from '../../theme/tokens'
-import { ANNOUNCEMENTS } from '../../data/announcements'
 import type { CalendarEventItem } from '../../types/dashboard'
 
 interface RightPanelProps {
@@ -26,6 +25,7 @@ export function RightPanel({ mobileOpen, onCloseMobile }: RightPanelProps) {
     selectedDate,
     setSelectedDate,
     events,
+    catalogCourses,
     addEvent,
     deleteEvent,
     toggleTaskComplete,
@@ -395,21 +395,6 @@ export function RightPanel({ mobileOpen, onCloseMobile }: RightPanelProps) {
           </div>
         </div>
 
-        {/* ================= ANNOUNCEMENTS ================= */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-navy dark:text-canvas">Announcements</span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-amber-500/5 dark:bg-navy-card/50 border border-gold/30 text-xs space-y-1">
-            <div className="font-bold text-navy dark:text-canvas">
-              {ANNOUNCEMENTS[0].title}
-            </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {ANNOUNCEMENTS[0].summary}
-            </p>
-          </div>
-        </div>
       </aside>
 
       {/* ================= ADMIN ADD EVENT MODAL ================= */}
@@ -473,10 +458,7 @@ export function RightPanel({ mobileOpen, onCloseMobile }: RightPanelProps) {
                     className="w-full p-2 rounded-lg bg-slate-50 dark:bg-navy-card border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
                   >
                     <option value="General">General / Personal</option>
-                    <option value="ME-201">ME-201 (Solids)</option>
-                    <option value="ME-305">ME-305 (Vibration)</option>
-                    <option value="ME-402">ME-402 (FEA)</option>
-                    <option value="ME-101">ME-101 (BME)</option>
+                    {catalogCourses.map((course) => <option key={course.id} value={course.code}>{course.code} ({course.name})</option>)}
                   </select>
                 </div>
               </div>

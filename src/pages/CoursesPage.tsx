@@ -87,7 +87,7 @@ export function CoursesPage() {
             ? 'Loading Catalog...'
             : catalogSource === 'supabase'
             ? 'Live Supabase Catalog'
-            : 'Demo Catalog'}
+            : 'Empty Catalog'}
         </span>
       </div>
 

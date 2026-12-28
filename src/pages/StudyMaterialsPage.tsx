@@ -47,7 +47,7 @@ export function StudyMaterialsPage() {
             Study Materials &amp; Reference Formula Sheets
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Curated engineering references, formula summaries, and lecture notes across all 4 disciplines.
+            Course files and notes added by your academic team.
           </p>
         </div>
 
@@ -59,7 +59,7 @@ export function StudyMaterialsPage() {
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search study materials by topic or subject code (e.g. Mohr, Vibration, ME-402)..."
+            placeholder="Search by title, subject name, or code..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light/40 text-xs sm:text-sm text-navy dark:text-canvas placeholder-slate-400 focus:outline-none focus:border-teal"

@@ -12,11 +12,7 @@
  */
 
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js'
-import { SAMPLE_STUDENTS } from '../data/studentsData'
-import { COURSES, type Subject, type StudyMaterialItem } from '../data/curriculum'
-import { SAMPLE_ASSIGNMENTS } from '../data/assignmentsData'
-import { SAMPLE_RESULTS } from '../data/resultsData'
-import { INITIAL_CALENDAR_EVENTS } from '../data/eventsData'
+import { type Subject, type StudyMaterialItem } from '../data/curriculum'
 import type {
   UserProfile,
   StudentItem,
@@ -127,7 +123,9 @@ function mapProfileRow(row: ProfileRow): UserProfile {
     email: row.email,
     role: row.role === 'admin' ? 'admin' : 'student',
     avatar: row.avatar || buildInitials(row.name),
-    title: row.title || (row.role === 'admin' ? 'Lead Academic Director' : 'Engineering Student'),
+    title: row.role === 'admin'
+      ? (row.title && row.title !== 'Engineering Student' ? row.title : 'Administrator')
+      : row.title || 'Engineering Student',
     institution: row.institution || undefined,
     studentId: row.student_id || undefined,
   }
@@ -419,17 +417,16 @@ interface StudyMaterialRow {
 
 /**
  * Fetch the public course catalog from Supabase when configured,
- * falling back to local demo curriculum data only when Supabase is not configured.
- * Once live data is configured, empty content stays empty instead of presenting
- * demo units, PDFs, practice sets, or tests as if they were published.
+ * Returns only records saved by the admin. An unconfigured or empty catalog
+ * stays empty instead of showing bundled demo curriculum data.
  */
 export async function getCourseCatalog(): Promise<{
   courses: Subject[]
-  source: 'supabase' | 'demo'
+  source: 'supabase' | 'empty'
   error?: string
 }> {
   if (!supabase) {
-    return { courses: COURSES, source: 'demo' }
+    return { courses: [], source: 'empty' }
   }
 
   const [coursesRes, modulesRes, unitsRes, lecturesRes, materialsRes] = await Promise.all([
@@ -464,11 +461,7 @@ export async function getCourseCatalog(): Promise<{
     lecturesByUnit.set(lec.unit_id, list)
   }
 
-  const demoById = new Map(COURSES.map((c) => [c.id, c]))
-
   const courses: Subject[] = courseRows.map((c) => {
-    const demoFallback = demoById.get(c.id)
-
     const courseModules = moduleRows
       .filter((m) => m.course_id === c.id)
       .map((m) => ({
@@ -503,8 +496,8 @@ export async function getCourseCatalog(): Promise<{
         id: sm.id,
         title: sm.title,
         type: sm.type,
-        fileSize: sm.file_size || '1.0 MB',
-        pages: sm.pages ?? 1,
+        fileSize: sm.file_size || '',
+        pages: sm.pages ?? 0,
         description: sm.description || '',
         downloadUrl: sm.download_url || undefined,
       }))
@@ -514,12 +507,12 @@ export async function getCourseCatalog(): Promise<{
       name: c.name,
       code: c.code,
       level: c.level,
-      accentColor: c.accent_color || demoFallback?.accentColor || 'teal',
-      tagline: c.tagline || demoFallback?.tagline || '',
-      description: c.description || demoFallback?.description || '',
-      instructor: c.instructor || demoFallback?.instructor || 'basicS Faculty',
-      instructorRole: c.instructor_role || demoFallback?.instructorRole || 'Engineering Instructor',
-      rating: typeof c.rating === 'string' ? parseFloat(c.rating) : (c.rating ?? 4.9),
+      accentColor: c.accent_color || 'teal',
+      tagline: c.tagline || '',
+      description: c.description || '',
+      instructor: c.instructor || '',
+      instructorRole: c.instructor_role || '',
+      rating: typeof c.rating === 'string' ? parseFloat(c.rating) : (c.rating ?? 0),
       enrolledStudents: c.enrolled_students || '0',
       modules: courseModules,
       units: courseUnits,
@@ -626,7 +619,7 @@ export async function enrollInCourse(
 // =====================================================================
 
 export async function getStudents(): Promise<StudentItem[]> {
-  return SAMPLE_STUDENTS
+  return []
 }
 
 export async function getCourses(): Promise<Subject[]> {
@@ -635,13 +628,13 @@ export async function getCourses(): Promise<Subject[]> {
 }
 
 export async function getAssignments(): Promise<AssignmentItem[]> {
-  return SAMPLE_ASSIGNMENTS
+  return []
 }
 
 export async function getTestResults(): Promise<TestResultItem[]> {
-  return SAMPLE_RESULTS
+  return []
 }
 
 export async function getCalendarEvents(): Promise<CalendarEventItem[]> {
-  return INITIAL_CALENDAR_EVENTS
+  return []
 }

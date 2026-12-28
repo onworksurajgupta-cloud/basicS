@@ -19,7 +19,6 @@ export function StudentDashboardView() {
   const {
     user,
     isAuthenticated,
-    supabaseConfigured,
     catalogCourses,
     enrollments,
     enrollmentsLoading,
@@ -27,9 +26,8 @@ export function StudentDashboardView() {
     toggleTaskComplete,
   } = useDashboard()
 
-  // In production, show a clear public landing state instead of demo student
-  // content. Demo data remains available only when Supabase is not configured.
-  if (supabaseConfigured && !isAuthenticated) {
+  // Guests see a public landing state; student content only comes from saved records.
+  if (!isAuthenticated) {
     return (
       <section className="mx-auto max-w-4xl space-y-6 py-6">
         <div className="rounded-3xl border border-blue-100 bg-white p-8 text-center shadow-sm sm:p-12">
@@ -60,13 +58,6 @@ export function StudentDashboardView() {
     )
   }
 
-  const demoEnrolled = catalogCourses
-    .filter((c: Subject) => ['mos', 'mech-vib', 'fea'].includes(c.id))
-    .map((course) => ({
-      course,
-      progress: course.id === 'mos' ? 90 : course.id === 'mech-vib' ? 84 : 78,
-    }))
-
   const realEnrolled = enrollments
     .map((enr) => {
       const course = catalogCourses.find((c) => c.id === enr.courseId)
@@ -74,21 +65,14 @@ export function StudentDashboardView() {
     })
     .filter((entry): entry is { course: Subject; progress: number } => entry !== null)
 
-  const enrolledEntries = isAuthenticated ? realEnrolled : demoEnrolled
-
-  const overallProgress = isAuthenticated
-    ? enrolledEntries.length > 0
-      ? Math.round(
-          enrolledEntries.reduce((sum, item) => sum + item.progress, 0) / enrolledEntries.length
-        )
-      : 0
-    : 86
-
-  const activeTrackSummary = isAuthenticated
-    ? enrolledEntries.length > 0
-      ? enrolledEntries.map((e) => e.course.code).join(', ')
-      : 'Browse catalog to enroll'
-    : 'Solids, Vibration & FEA'
+  const enrolledEntries = realEnrolled
+  const overallProgress = enrolledEntries.length > 0
+    ? Math.round(enrolledEntries.reduce((sum, item) => sum + item.progress, 0) / enrolledEntries.length)
+    : 0
+  const activeTrackSummary = enrolledEntries.length > 0
+    ? enrolledEntries.map((e) => e.course.code).join(', ')
+    : 'No enrollments yet'
+  const nextClass = events.find((event) => event.type === 'class')
 
   // Today's activities & tasks
   const todayEvents = events.slice(0, 4)
@@ -99,7 +83,7 @@ export function StudentDashboardView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200/60 dark:border-navy-light/40">
         <div>
           <span className="text-xs font-semibold text-teal tracking-wide uppercase">
-            Mechanical Engineering &bull; Term 2026-II
+            Student Dashboard
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-navy dark:text-canvas tracking-tight mt-1">
             Welcome back, {user.name}
@@ -110,11 +94,9 @@ export function StudentDashboardView() {
                 Roll No: <span className="font-mono font-semibold">{user.studentId}</span> &bull;{' '}
               </>
             )}
-            {isAuthenticated
-              ? enrolledEntries.length > 0
-                ? `Enrolled in ${enrolledEntries.length} course${enrolledEntries.length === 1 ? '' : 's'} via Supabase.`
-                : 'Your student account is active. Enroll in a course to begin.'
-              : `You are ${overallProgress}% through your semester goals.`}
+            {enrolledEntries.length > 0
+              ? `Enrolled in ${enrolledEntries.length} course${enrolledEntries.length === 1 ? '' : 's'}.`
+              : 'Your student account is active. Enroll in a course to begin.'}
           </p>
         </div>
 
@@ -166,9 +148,9 @@ export function StudentDashboardView() {
             Next Live Session
           </span>
           <div className="text-lg font-bold text-navy dark:text-canvas mt-2 truncate">
-            Today at 5:00 PM
+            {nextClass ? `${nextClass.date} at ${nextClass.time}` : 'None scheduled'}
           </div>
-          <p className="text-xs text-teal font-medium mt-1">Mohr's Circle Workshop (Google Meet)</p>
+          <p className="text-xs text-teal font-medium mt-1">{nextClass?.title || 'No live sessions yet'}</p>
         </div>
       </div>
 

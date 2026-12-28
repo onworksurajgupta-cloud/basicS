@@ -46,7 +46,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     { name: 'Content Admin', path: '/admin', icon: Settings },
     { name: 'Students', path: '/students', icon: Users },
     { name: 'Courses', path: '/courses', icon: BookOpen },
-    { name: 'Online Classes', path: '/online-class', icon: Video, badge: 'Live' },
+    { name: 'Online Classes', path: '/online-class', icon: Video },
     { name: 'Tests', path: '/take-tests', icon: FileCheck2 },
     { name: 'Assignments', path: '/assignments', icon: FileText },
     { name: 'Study Materials', path: '/study-materials', icon: Award },
@@ -165,11 +165,6 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                   <Icon className="w-4 h-4 shrink-0" />
                   {!sidebarCollapsed && (
                     <span className="flex-1 truncate">{link.name}</span>
-                  )}
-                  {!sidebarCollapsed && link.badge && (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-rose-500 text-white">
-                      {link.badge}
-                    </span>
                   )}
                 </Link>
               )

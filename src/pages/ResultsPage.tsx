@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   Award,
   Search,
-  ShieldCheck,
 } from 'lucide-react'
-import { SAMPLE_RESULTS } from '../data/resultsData'
 import { BADGE_STYLES } from '../theme/tokens'
 import { supabase } from '../services/supabaseClient'
 import { useDashboard } from '../context/DashboardContext'
@@ -29,7 +27,7 @@ export function ResultsPage() {
     return () => { mounted = false }
   }, [isAuthenticated])
 
-  const results = supabase ? savedResults : SAMPLE_RESULTS
+  const results = supabase ? savedResults : []
   const filteredResults = results.filter(
     (r) =>
       r.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -51,42 +49,11 @@ export function ResultsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal/10 border border-teal/20 text-teal text-xs font-bold">
-            <ShieldCheck className="w-4 h-4" /> 100% Passing Criteria Met
-          </span>
-        </div>
       </div>
 
       {supabase && resultsError && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{resultsError}</div>}
 
       {/* KPI Cards */}
-      {!supabase && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Average Score</span>
-          <div className="text-2xl font-black text-navy dark:text-canvas mt-1">84.5%</div>
-          <p className="text-[11px] text-teal mt-1 font-bold">+6.2% vs national average</p>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Highest Mark</span>
-          <div className="text-2xl font-black text-navy dark:text-canvas mt-1">95.0%</div>
-          <p className="text-[11px] text-slate-400 mt-1">Priya Sharma • ME-305</p>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Tests Evaluated</span>
-          <div className="text-2xl font-black text-navy dark:text-canvas mt-1">4 Exams</div>
-          <p className="text-[11px] text-slate-400 mt-1">Mechanics, Vibration, FEA, BME</p>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Honors Standing</span>
-          <div className="text-2xl font-black text-teal mt-1">First Class</div>
-          <p className="text-[11px] text-slate-400 mt-1">Distinction eligibility active</p>
-        </div>
-      </div>}
-
       {/* Search Input */}
       <div className="p-4 rounded-xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/50">
         <div className="relative">

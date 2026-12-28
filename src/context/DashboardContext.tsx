@@ -13,8 +13,7 @@ import type {
   NotificationItem,
   EnrollmentItem,
 } from '../types/dashboard'
-import { COURSES, type Subject } from '../data/curriculum'
-import { INITIAL_CALENDAR_EVENTS } from '../data/eventsData'
+import { type Subject } from '../data/curriculum'
 import {
   supabase,
   isSupabaseConfigured,
@@ -39,7 +38,7 @@ interface DashboardContextType {
   applyAuthenticatedProfile: (profile: UserProfile) => Promise<void>
   updateProfileName: (name: string) => Promise<{ ok: boolean; error?: string }>
   catalogCourses: Subject[]
-  catalogSource: 'supabase' | 'demo'
+  catalogSource: 'supabase' | 'empty'
   catalogLoading: boolean
   catalogError?: string
   refreshCatalog: () => Promise<void>
@@ -67,26 +66,6 @@ interface DashboardContextType {
   setSearchQuery: (query: string) => void
 }
 
-const ADMIN_USER: UserProfile = {
-  id: 'usr-admin',
-  name: 'Suraj',
-  email: 'suraj@basics-lms.edu',
-  role: 'admin',
-  avatar: 'SG',
-  title: 'Lead Academic Director',
-  institution: 'basicS Academic Institute',
-}
-
-const STUDENT_USER: UserProfile = {
-  id: 'usr-student',
-  name: 'Alex Mercer',
-  email: 'alex.mercer@basics.edu',
-  role: 'student',
-  avatar: 'AM',
-  title: 'Mechanical Engineering Student',
-  studentId: 'ME-2026-084',
-}
-
 const GUEST_USER: UserProfile = {
   id: 'guest',
   name: 'Guest',
@@ -95,33 +74,6 @@ const GUEST_USER: UserProfile = {
   avatar: 'G',
   title: 'Not signed in',
 }
-
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: 'Live Class Starting Soon',
-    message: 'Mohr’s Circle Construction Live Workshop starts at 5:00 PM on Google Meet.',
-    time: '15m ago',
-    read: false,
-    type: 'class',
-  },
-  {
-    id: 'notif-2',
-    title: 'New Test Result Available',
-    message: 'Stress & Failure Diagnostic Exam evaluated. Score: 45 / 50 (90%).',
-    time: '2h ago',
-    read: false,
-    type: 'test',
-  },
-  {
-    id: 'notif-3',
-    title: 'Assignment Reminder',
-    message: 'Mohr’s Circle Plotting assignment is due on Nov 22 at 11:59 PM.',
-    time: '1d ago',
-    read: true,
-    type: 'assignment',
-  },
-]
 
 const DashboardContext = createContext<DashboardContextType | undefined>(undefined)
 
@@ -134,13 +86,13 @@ const getTodayString = () => {
 }
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
-  const [demoRole, setDemoRole] = useState<UserRole>('student')
+  const [adminView, setAdminView] = useState<UserRole>('student')
   const [authProfile, setAuthProfile] = useState<UserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase))
   const [authError, setAuthError] = useState<string | undefined>(undefined)
 
-  const [catalogCourses, setCatalogCourses] = useState<Subject[]>(isSupabaseConfigured ? [] : COURSES)
-  const [catalogSource, setCatalogSource] = useState<'supabase' | 'demo'>(isSupabaseConfigured ? 'supabase' : 'demo')
+  const [catalogCourses, setCatalogCourses] = useState<Subject[]>([])
+  const [catalogSource, setCatalogSource] = useState<'supabase' | 'empty'>(isSupabaseConfigured ? 'supabase' : 'empty')
   const [catalogLoading, setCatalogLoading] = useState<boolean>(Boolean(supabase))
   const [catalogError, setCatalogError] = useState<string | undefined>(undefined)
 
@@ -152,14 +104,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString)
   const [events, setEvents] = useState<CalendarEventItem[]>(() => {
     try {
-      const saved = localStorage.getItem('basics_calendar_events')
+      // Drop the old bundled demo schedule once and start the user's calendar empty.
+      localStorage.removeItem('basics_calendar_events')
+      const saved = localStorage.getItem('basics_calendar_events_v2')
       if (saved) return JSON.parse(saved)
     } catch (err) {
       console.error('Failed to load events from localStorage', err)
     }
-    return INITIAL_CALENDAR_EVENTS
+    return []
   })
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS)
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
 
   const refreshCatalog = useCallback(async () => {
@@ -226,6 +180,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         const { profile, error: profileError } = await fetchOrProvisionStudentProfile(sessionUser)
         if (!mounted) return
         setAuthProfile(profile)
+        if (profile) setAdminView(profile.role)
         setAuthError(profileError)
         if (profile) {
           await loadEnrollmentsForUser(profile.id)
@@ -256,6 +211,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         const { profile, error: profileError } = await fetchOrProvisionStudentProfile(sessionUser)
         if (!mounted) return
         setAuthProfile(profile)
+        if (profile) setAdminView(profile.role)
         setAuthError(profileError)
         if (profile) {
           await loadEnrollmentsForUser(profile.id)
@@ -275,50 +231,43 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // Sync events to localStorage on change
   useEffect(() => {
     try {
-      localStorage.setItem('basics_calendar_events', JSON.stringify(events))
+      localStorage.setItem('basics_calendar_events_v2', JSON.stringify(events))
     } catch (err) {
       console.error('Failed to persist events to localStorage', err)
     }
   }, [events])
 
   const isAuthenticated = Boolean(authProfile)
-  const canSwitchRole = (!isSupabaseConfigured && !isAuthenticated) || authProfile?.role === 'admin'
-  const role: UserRole = authProfile
-    ? authProfile.role === 'admin'
-      ? demoRole
-      : 'student'
-    : isSupabaseConfigured
-    ? 'student'
-    : demoRole
+  const canSwitchRole = authProfile?.role === 'admin'
+  const role: UserRole = authProfile?.role === 'admin' ? adminView : 'student'
 
-  const user: UserProfile = authProfile ?? (isSupabaseConfigured
-    ? GUEST_USER
-    : role === 'admin' ? ADMIN_USER : STUDENT_USER)
+  const user: UserProfile = authProfile ?? GUEST_USER
 
   const setRole = (newRole: UserRole) => {
-    // Only allow role switching in unconfigured demo mode or for verified admin accounts.
+    // Only verified admin accounts can switch between the admin and student views.
     if (isSupabaseConfigured && (!authProfile || authProfile.role !== 'admin')) {
       return
     }
     if (authProfile && authProfile.role !== 'admin') {
       return
     }
-    setDemoRole(newRole)
+    if (!authProfile || authProfile.role !== 'admin') return
+    setAdminView(newRole)
   }
 
   const applyAuthenticatedProfile = async (profile: UserProfile) => {
     setAuthError(undefined)
     setAuthProfile(profile)
-    setDemoRole(profile.role)
+    setAdminView(profile.role)
     await loadEnrollmentsForUser(profile.id)
   }
 
   const signOut = async () => {
     await signOutUser()
     setAuthProfile(null)
+    setAdminView('student')
     setAuthError(undefined)
     setEnrollments([])
-    setDemoRole('student')
   }
 
   const updateProfileName = async (name: string): Promise<{ ok: boolean; error?: string }> => {

@@ -23,6 +23,7 @@ export function CalendarPage() {
     selectedDate,
     setSelectedDate,
     events,
+    catalogCourses,
     addEvent,
     deleteEvent,
     toggleTaskComplete,
@@ -735,10 +736,7 @@ export function CalendarPage() {
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
                     >
                       <option value="General">General / Personal</option>
-                      <option value="ME-201">ME-201 (Mechanics of Solids)</option>
-                      <option value="ME-305">ME-305 (Mechanical Vibration)</option>
-                      <option value="ME-402">ME-402 (Finite Element Analysis)</option>
-                      <option value="ME-101">ME-101 (Basic Mechanical)</option>
+                      {catalogCourses.map((course) => <option key={course.id} value={course.code}>{course.code} ({course.name})</option>)}
                     </select>
                   </div>
 
