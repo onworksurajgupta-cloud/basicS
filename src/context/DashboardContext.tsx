@@ -87,6 +87,15 @@ const STUDENT_USER: UserProfile = {
   studentId: 'ME-2026-084',
 }
 
+const GUEST_USER: UserProfile = {
+  id: 'guest',
+  name: 'Guest',
+  email: '',
+  role: 'student',
+  avatar: 'G',
+  title: 'Not signed in',
+}
+
 const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
     id: 'notif-1',
@@ -282,7 +291,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     ? 'student'
     : demoRole
 
-  const user: UserProfile = authProfile ?? (role === 'admin' ? ADMIN_USER : STUDENT_USER)
+  const user: UserProfile = authProfile ?? (isSupabaseConfigured
+    ? GUEST_USER
+    : role === 'admin' ? ADMIN_USER : STUDENT_USER)
 
   const setRole = (newRole: UserRole) => {
     // Only allow role switching in unconfigured demo mode or for verified admin accounts.

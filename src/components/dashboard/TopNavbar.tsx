@@ -28,6 +28,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
     canSwitchRole,
     user,
     isAuthenticated,
+    supabaseConfigured,
     signOut,
     notifications,
     markNotificationsAsRead,
@@ -40,6 +41,8 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
   const [profileOpen, setProfileOpen] = useState(false)
 
   const unreadCount = notifications.filter((n) => !n.read).length
+  const displayName = !isAuthenticated && supabaseConfigured ? 'Guest' : user.name
+  const displayAvatar = !isAuthenticated && supabaseConfigured ? 'G' : user.avatar
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-white/90 dark:bg-navy/90 backdrop-blur-md border-b border-slate-200 dark:border-navy-light/60 px-4 sm:px-6 flex items-center justify-between gap-4 transition-colors">
@@ -188,14 +191,14 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
             className="flex items-center gap-2 p-1 pl-2 rounded-xl border border-slate-200 dark:border-navy-light hover:border-teal transition-all cursor-pointer"
           >
             <div className="w-7 h-7 rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs">
-              {user.avatar}
+              {displayAvatar}
             </div>
             <div className="hidden md:flex flex-col text-left">
               <span className="text-xs font-bold text-navy dark:text-canvas leading-none">
-                {user.name}
+                {displayName}
               </span>
               <span className="text-[10px] text-slate-400 capitalize mt-0.5">
-                {user.role}
+                {isAuthenticated ? user.role : supabaseConfigured ? 'Not signed in' : user.role}
               </span>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -204,11 +207,11 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
           {profileOpen && (
             <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-navy border border-slate-200 dark:border-navy-light/70 shadow-2xl z-50 p-2 space-y-1 animate-in fade-in duration-150">
               <div className="p-3 border-b border-slate-100 dark:border-navy-light/40">
-                <div className="text-xs font-bold text-navy dark:text-canvas">{user.name}</div>
-                <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
-                <div className="mt-1.5 inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-teal/10 text-teal">
+                <div className="text-xs font-bold text-navy dark:text-canvas">{displayName}</div>
+                <div className="text-[11px] text-slate-400 truncate">{isAuthenticated ? user.email : 'No account signed in'}</div>
+                {isAuthenticated && <div className="mt-1.5 inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-teal/10 text-teal">
                   {role === 'admin' ? 'Academic Director' : 'Engineering Student'}
-                </div>
+                </div>}
               </div>
 
               <div className="pt-1">

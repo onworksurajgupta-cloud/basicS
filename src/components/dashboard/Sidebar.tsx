@@ -30,11 +30,15 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     canSwitchRole,
     user,
     isAuthenticated,
+    supabaseConfigured,
     signOut,
     sidebarCollapsed,
     toggleSidebar,
   } = useDashboard()
   const location = useLocation()
+  const displayName = !isAuthenticated && supabaseConfigured ? 'Guest' : user.name
+  const displayAvatar = !isAuthenticated && supabaseConfigured ? 'G' : user.avatar
+  const displayTitle = !isAuthenticated && supabaseConfigured ? 'Not signed in' : `${user.role} • ${user.title}`
 
   // Links based on exact specification
   const adminLinks = [
@@ -179,21 +183,21 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-navy-card/60 border border-slate-200 dark:border-navy-light/40 flex items-center justify-between">
               <div className="flex items-center gap-2.5 overflow-hidden">
                 <div className="w-8 h-8 rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  {user.avatar}
+                  {displayAvatar}
                 </div>
                 <div className="overflow-hidden">
                   <div className="text-xs font-bold text-navy dark:text-canvas truncate">
-                    {user.name}
+                    {displayName}
                   </div>
                   <div className="text-[10px] text-slate-400 capitalize truncate">
-                    {user.role} &bull; {user.title}
+                    {displayTitle}
                   </div>
                 </div>
               </div>
             </div>
           ) : (
             <div className="w-8 h-8 mx-auto rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs">
-              {user.avatar}
+              {displayAvatar}
             </div>
           )}
 

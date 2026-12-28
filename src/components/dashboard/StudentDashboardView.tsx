@@ -19,12 +19,46 @@ export function StudentDashboardView() {
   const {
     user,
     isAuthenticated,
+    supabaseConfigured,
     catalogCourses,
     enrollments,
     enrollmentsLoading,
     events,
     toggleTaskComplete,
   } = useDashboard()
+
+  // In production, show a clear public landing state instead of demo student
+  // content. Demo data remains available only when Supabase is not configured.
+  if (supabaseConfigured && !isAuthenticated) {
+    return (
+      <section className="mx-auto max-w-4xl space-y-6 py-6">
+        <div className="rounded-3xl border border-blue-100 bg-white p-8 text-center shadow-sm sm:p-12">
+          <span className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">basicS · for Curious Minds</span>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Welcome to basicS</h1>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
+            You are browsing as a guest. Sign in or create an account to see your courses, test results, and learning progress.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link to="/login" className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700">Sign In / Sign Up</Link>
+            <Link to="/courses" className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50">Browse Courses</Link>
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            { title: 'Courses', body: 'Browse the course catalog.', icon: BookOpen, href: '/courses' },
+            { title: 'Tests', body: 'Sign in to take and save tests.', icon: FileCheck2, href: '/take-tests' },
+            { title: 'Online Classes', body: 'See available class information.', icon: Video, href: '/online-class' },
+          ].map(({ title, body, icon: Icon, href }) => (
+            <Link key={title} to={href} className="rounded-2xl border border-slate-200 bg-white p-5 hover:border-blue-300">
+              <Icon className="h-5 w-5 text-blue-600" />
+              <h2 className="mt-3 font-bold text-slate-900">{title}</h2>
+              <p className="mt-1 text-sm text-slate-500">{body}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+    )
+  }
 
   const demoEnrolled = catalogCourses
     .filter((c: Subject) => ['mos', 'mech-vib', 'fea'].includes(c.id))
