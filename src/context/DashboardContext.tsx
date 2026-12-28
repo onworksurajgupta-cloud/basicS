@@ -22,13 +22,14 @@ import {
   getMyEnrollments,
   enrollInCourse,
   signOutUser,
-  updateOwnProfileName,
+  updateOwnProfile,
 } from '../services/supabaseClient'
 
 interface DashboardContextType {
   role: UserRole
   setRole: (role: UserRole) => void
   canSwitchRole: boolean
+  isAdminAccount: boolean
   user: UserProfile
   isAuthenticated: boolean
   authLoading: boolean
@@ -36,7 +37,7 @@ interface DashboardContextType {
   supabaseConfigured: boolean
   signOut: () => Promise<void>
   applyAuthenticatedProfile: (profile: UserProfile) => Promise<void>
-  updateProfileName: (name: string) => Promise<{ ok: boolean; error?: string }>
+  updateProfile: (profile: { name: string; institution: string }) => Promise<{ ok: boolean; error?: string }>
   catalogCourses: Subject[]
   catalogSource: 'supabase' | 'empty'
   catalogLoading: boolean
@@ -134,7 +135,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refreshEnrollments = useCallback(async () => {
-    if (!authProfile) {
+    if (!authProfile || authProfile.role !== 'student') {
       setEnrollments([])
       return
     }
@@ -182,7 +183,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setAuthProfile(profile)
         if (profile) setAdminView(profile.role)
         setAuthError(profileError)
-        if (profile) {
+        if (profile?.role === 'student') {
           await loadEnrollmentsForUser(profile.id)
         } else {
           setEnrollments([])
@@ -213,7 +214,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setAuthProfile(profile)
         if (profile) setAdminView(profile.role)
         setAuthError(profileError)
-        if (profile) {
+        if (profile?.role === 'student') {
           await loadEnrollmentsForUser(profile.id)
         } else {
           setEnrollments([])
@@ -239,6 +240,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const isAuthenticated = Boolean(authProfile)
   const canSwitchRole = authProfile?.role === 'admin'
+  const isAdminAccount = authProfile?.role === 'admin'
   const role: UserRole = authProfile?.role === 'admin' ? adminView : 'student'
 
   const user: UserProfile = authProfile ?? GUEST_USER
@@ -259,7 +261,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setAuthError(undefined)
     setAuthProfile(profile)
     setAdminView(profile.role)
-    await loadEnrollmentsForUser(profile.id)
+    setEnrollments([])
+    if (profile.role === 'student') await loadEnrollmentsForUser(profile.id)
   }
 
   const signOut = async () => {
@@ -270,21 +273,24 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setEnrollments([])
   }
 
-  const updateProfileName = async (name: string): Promise<{ ok: boolean; error?: string }> => {
+  const updateProfile = async (profile: { name: string; institution: string }): Promise<{ ok: boolean; error?: string }> => {
     if (!authProfile) {
       return { ok: false, error: 'Sign in with Supabase to save profile updates.' }
     }
-    const { profile, error } = await updateOwnProfileName(authProfile.id, name)
-    if (error || !profile) {
+    const { profile: updatedProfile, error } = await updateOwnProfile(authProfile.id, profile)
+    if (error || !updatedProfile) {
       return { ok: false, error: error || 'Failed to update profile.' }
     }
-    setAuthProfile(profile)
+    setAuthProfile(updatedProfile)
     return { ok: true }
   }
 
   const enrollInCourseAction = async (
     courseId: string
   ): Promise<{ ok: boolean; alreadyEnrolled?: boolean; error?: string }> => {
+    if (authProfile?.role !== 'student') {
+      return { ok: false, error: 'Admins can preview courses but cannot enroll as a student.' }
+    }
     if (!isSupabaseConfigured) {
       return {
         ok: false,
@@ -353,6 +359,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         role,
         setRole,
         canSwitchRole,
+        isAdminAccount,
         user,
         isAuthenticated,
         authLoading,
@@ -360,7 +367,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         supabaseConfigured: isSupabaseConfigured,
         signOut,
         applyAuthenticatedProfile,
-        updateProfileName,
+        updateProfile,
         catalogCourses,
         catalogSource,
         catalogLoading,

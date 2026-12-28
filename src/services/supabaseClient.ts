@@ -124,8 +124,8 @@ function mapProfileRow(row: ProfileRow): UserProfile {
     role: row.role === 'admin' ? 'admin' : 'student',
     avatar: row.avatar || buildInitials(row.name),
     title: row.role === 'admin'
-      ? (row.title && row.title !== 'Engineering Student' ? row.title : 'Administrator')
-      : row.title || 'Engineering Student',
+      ? (row.title && row.title !== 'Engineering Student' ? row.title : 'Teacher / Admin')
+      : row.title === 'Engineering Student' || !row.title ? 'Student' : row.title,
     institution: row.institution || undefined,
     studentId: row.student_id || undefined,
   }
@@ -170,8 +170,8 @@ export async function fetchOrProvisionStudentProfile(authUser: User): Promise<{
     email: authUser.email || '',
     role: 'student' as const,
     avatar: buildInitials(metaName),
-    title: 'Engineering Student',
-    student_id: `ME-${new Date().getFullYear()}-${authUser.id.replace(/-/g, '').slice(0, 4).toUpperCase()}`,
+    title: 'Student',
+    student_id: `ST-${new Date().getFullYear()}-${authUser.id.replace(/-/g, '').slice(0, 4).toUpperCase()}`,
   }
 
   const { data: inserted, error: insertError } = await supabase
@@ -325,15 +325,15 @@ export async function signOutUser(): Promise<{ error?: string }> {
   return error ? { error: error.message } : {}
 }
 
-export async function updateOwnProfileName(
+export async function updateOwnProfile(
   userId: string,
-  name: string
+  profile: { name: string; institution: string }
 ): Promise<{ profile: UserProfile | null; error?: string }> {
   if (!supabase) {
     return { profile: null, error: 'Supabase is not configured.' }
   }
 
-  const cleanName = name.trim()
+  const cleanName = profile.name.trim()
   if (!cleanName) {
     return { profile: null, error: 'Display name cannot be empty.' }
   }
@@ -343,6 +343,7 @@ export async function updateOwnProfileName(
     .update({
       name: cleanName,
       avatar: buildInitials(cleanName),
+      institution: profile.institution.trim() || null,
     })
     .eq('id', userId)
     .select('id, name, email, role, avatar, title, student_id, institution')
@@ -363,7 +364,7 @@ interface CourseRow {
   id: string
   code: string
   name: string
-  level: 'Foundational' | 'Core' | 'Advanced'
+  level: string
   accent_color?: 'teal' | 'gold' | null
   tagline: string | null
   description: string | null

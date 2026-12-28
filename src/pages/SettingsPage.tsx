@@ -15,7 +15,7 @@ import { useTheme } from '../context/ThemeContext'
 import { databaseStatus } from '../services/supabaseClient'
 
 export function SettingsPage() {
-  const { role, setRole, canSwitchRole, user, isAuthenticated, updateProfileName } = useDashboard()
+  const { role, setRole, canSwitchRole, isAdminAccount, user, isAuthenticated, updateProfile } = useDashboard()
   const { isDark, toggleTheme } = useTheme()
 
   const [savedSuccess, setSavedSuccess] = useState(false)
@@ -23,9 +23,11 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [editedName, setEditedName] = useState<string | null>(null)
   const [editedEmail, setEditedEmail] = useState<string | null>(null)
+  const [editedInstitution, setEditedInstitution] = useState<string | null>(null)
 
   const profileName = editedName ?? user.name
   const profileEmail = editedEmail ?? user.email
+  const profileInstitution = editedInstitution ?? user.institution ?? ''
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,13 +36,14 @@ export function SettingsPage() {
 
     if (isAuthenticated) {
       setSaving(true)
-      const res = await updateProfileName(profileName)
+      const res = await updateProfile({ name: profileName, institution: profileInstitution })
       setSaving(false)
       if (!res.ok) {
         setSaveError(res.error || 'Could not update profile.')
         return
       }
       setEditedName(null)
+      setEditedInstitution(null)
     }
 
     setSavedSuccess(true)
@@ -80,7 +83,7 @@ export function SettingsPage() {
                 <User className="w-4 h-4 text-teal" /> Profile Information
               </h2>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-teal/10 text-teal border border-teal/20">
-                {role === 'admin' ? 'Academic Director' : 'Engineering Student'}
+                {isAdminAccount ? 'Teacher / Admin' : 'Student'}
               </span>
             </div>
 
@@ -112,6 +115,17 @@ export function SettingsPage() {
                     type="text"
                     value={profileName}
                     onChange={(e) => setEditedName(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">
+                    Institution
+                  </label>
+                  <input
+                    type="text"
+                    value={profileInstitution}
+                    onChange={(e) => setEditedInstitution(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
                   />
                 </div>
@@ -175,8 +189,8 @@ export function SettingsPage() {
                   </div>
                   <div className="text-[11px] text-slate-400">
                     {canSwitchRole
-                      ? 'Switch between Academic Director (Admin) and Engineering Scholar (Student)'
-                      : 'Authenticated accounts are locked to their assigned database role (student).'}
+                      ? 'Preview the student portal or return to the admin workspace. Your account remains an administrator.'
+                      : 'Your account role is assigned by the administrator.'}
                   </div>
                 </div>
 
@@ -191,7 +205,7 @@ export function SettingsPage() {
                           : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
                       }`}
                     >
-                      Student
+                      Student Preview
                     </button>
                     <button
                       type="button"
@@ -202,7 +216,7 @@ export function SettingsPage() {
                           : 'text-slate-500 hover:text-navy dark:hover:text-canvas'
                       }`}
                     >
-                      Admin
+                      Admin Workspace
                     </button>
                   </div>
                 ) : (

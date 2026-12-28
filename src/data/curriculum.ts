@@ -63,7 +63,7 @@ export interface Subject {
   id: string
   name: string
   code: string
-  level: 'Foundational' | 'Core' | 'Advanced'
+  level: string
   tagline: string
   description: string
   accentColor: 'teal' | 'gold'

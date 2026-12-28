@@ -28,6 +28,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     role,
     setRole,
     canSwitchRole,
+    isAdminAccount,
     user,
     isAuthenticated,
     supabaseConfigured,
@@ -129,7 +130,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               <div className="flex items-center gap-2">
                 <span className={`w-2 h-2 rounded-full ${role === 'admin' ? 'bg-gold' : 'bg-teal'}`} />
                 <span className="text-xs font-bold text-navy dark:text-canvas capitalize">
-                  {role} Portal
+                  {isAdminAccount ? (role === 'admin' ? 'Admin Workspace' : 'Student View Preview') : 'Student Portal'}
                 </span>
               </div>
               {canSwitchRole && (
@@ -138,7 +139,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                   onClick={() => setRole(role === 'admin' ? 'student' : 'admin')}
                   className="text-[10px] font-bold text-teal hover:underline cursor-pointer"
                 >
-                  Switch to {role === 'admin' ? 'Student' : 'Admin'}
+                  {role === 'admin' ? 'Preview Student View' : 'Back to Admin Workspace'}
                 </button>
               )}
             </div>

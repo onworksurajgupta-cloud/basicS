@@ -20,6 +20,7 @@ export function SubjectDetailPage() {
     catalogCourses,
     enrollments,
     isAuthenticated,
+    isAdminAccount,
     enrollInCourseAction,
     user,
   } = useDashboard()
@@ -68,6 +69,7 @@ export function SubjectDetailPage() {
   const totalLectures = subject.units.reduce((acc, u) => acc + u.lectures.length, 0)
 
   const handleEnroll = async () => {
+    if (isAdminAccount) return
     setEnrollMessage(null)
 
     if (!isAuthenticated) {
@@ -113,7 +115,7 @@ export function SubjectDetailPage() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-teal">{subject.code}</span>
               <span className="text-slate-400">&bull;</span>
-              <span className="text-slate-500">{subject.level} Level</span>
+              <span className="text-slate-500">{subject.level}</span>
               <span className="text-slate-400">&bull;</span>
               <span className="text-slate-500">Instructor: {subject.instructor}</span>
             </div>
@@ -133,7 +135,7 @@ export function SubjectDetailPage() {
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Enrolled ({enrollment?.progressPercentage ?? 0}%)</span>
               </div>
-            ) : (
+            ) : !isAdminAccount ? (
               <button
                 type="button"
                 disabled={enrolling}
@@ -149,7 +151,7 @@ export function SubjectDetailPage() {
                     : 'Sign in to Enroll'}
                 </span>
               </button>
-            )}
+            ) : <span className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">Admin preview · enrollment disabled</span>}
           </div>
         </div>
 

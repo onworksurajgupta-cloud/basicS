@@ -12,16 +12,18 @@ export function CoursesPage() {
     catalogError,
     enrollments,
     isAuthenticated,
+    isAdminAccount,
     enrollInCourseAction,
   } = useDashboard()
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedLevel, setSelectedLevel] = useState<'All' | 'Foundational' | 'Core' | 'Advanced'>('All')
+  const [selectedLevel, setSelectedLevel] = useState('All')
   const [enrollingId, setEnrollingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   const enrolledCourseIds = new Set(enrollments.map((e) => e.courseId))
+  const categories = [...new Set(catalogCourses.map((course) => course.level).filter(Boolean))].sort()
 
   const filteredSubjects = catalogCourses.filter((sub) => {
     const matchesSearch =
@@ -35,6 +37,7 @@ export function CoursesPage() {
   })
 
   const handleEnroll = async (courseId: string, courseName: string) => {
+    if (isAdminAccount) return
     setFeedback(null)
 
     if (!isAuthenticated) {
@@ -129,7 +132,7 @@ export function CoursesPage() {
         </div>
 
         <div className="flex gap-1.5">
-          {(['All', 'Foundational', 'Core', 'Advanced'] as const).map((lvl) => (
+          {['All', ...categories].map((lvl) => (
             <button
               key={lvl}
               type="button"
@@ -174,7 +177,7 @@ export function CoursesPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-teal">{sub.code}</span>
                   <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-navy-light/40 text-slate-600 dark:text-slate-300">
-                    {sub.level} Level
+                    {sub.level}
                   </span>
                   {isEnrolled && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-teal/15 text-teal border border-teal/30">
@@ -204,7 +207,7 @@ export function CoursesPage() {
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                {!isEnrolled && (
+                {!isAdminAccount && !isEnrolled && (
                   <button
                     type="button"
                     disabled={isEnrolling}

@@ -26,6 +26,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
     role,
     setRole,
     canSwitchRole,
+    isAdminAccount,
     user,
     isAuthenticated,
     supabaseConfigured,
@@ -72,7 +73,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
 
       {/* Right Controls: Role Switcher, Theme, Notifications, User Menu */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Role Switcher Pill (Demo / Admin preview only) */}
+        {/* Admin can preview the student portal without changing account permissions. */}
         {canSwitchRole && (
           <div className="hidden sm:inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-navy-card border border-slate-200 dark:border-navy-light/60">
             <button
@@ -84,7 +85,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
                   : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
               }`}
             >
-              Student
+              Student View
             </button>
             <button
               type="button"
@@ -95,7 +96,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
                   : 'text-slate-600 dark:text-slate-300 hover:text-navy dark:hover:text-canvas'
               }`}
             >
-              Admin
+              Admin Workspace
             </button>
           </div>
         )}
@@ -210,7 +211,7 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
                 <div className="text-xs font-bold text-navy dark:text-canvas">{displayName}</div>
                 <div className="text-[11px] text-slate-400 truncate">{isAuthenticated ? user.email : 'No account signed in'}</div>
                 {isAuthenticated && <div className="mt-1.5 inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-teal/10 text-teal">
-                  {role === 'admin' ? 'Academic Director' : 'Engineering Student'}
+                  {isAdminAccount ? 'Teacher / Admin' : 'Student'}
                 </div>}
               </div>
 
@@ -224,9 +225,9 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
                     }}
                     className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-card flex items-center justify-between"
                   >
-                    <span>Switch Role</span>
+                    <span>Switch Portal View</span>
                     <span className="text-teal font-bold capitalize">
-                      {role === 'admin' ? 'To Student' : 'To Admin'}
+                      {role === 'admin' ? 'Student View' : 'Admin Workspace'}
                     </span>
                   </button>
                 )}

@@ -26,7 +26,7 @@ type AssignmentRow = {
 type SubmissionRow = { assignment_id: string; status: 'Pending' | 'Submitted' | 'Graded'; grade: string | null }
 
 export function AssignmentsPage() {
-  const { role, user, isAuthenticated, authLoading } = useDashboard()
+  const { role, user, isAuthenticated, isAdminAccount, authLoading } = useDashboard()
   const [filter, setFilter] = useState<'All' | 'Pending' | 'Submitted'>('All')
   const [assignments, setAssignments] = useState<AssignmentItem[]>([])
   const [showSubmitModal, setShowSubmitModal] = useState<AssignmentItem | null>(null)
@@ -180,7 +180,7 @@ export function AssignmentsPage() {
                   )}
                 </div>
 
-                {role === 'student' && (
+                {role === 'student' && !isAdminAccount && (
                   <div>
                     {isSubmitted ? (
                       <span className="text-xs text-teal font-semibold flex items-center gap-1">
