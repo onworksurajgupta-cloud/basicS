@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   FileText,
   CheckCircle2,
@@ -8,18 +8,65 @@ import {
   X,
   Database,
 } from 'lucide-react'
-import { SAMPLE_ASSIGNMENTS } from '../data/assignmentsData'
 import { useDashboard } from '../context/DashboardContext'
 import { BADGE_STYLES } from '../theme/tokens'
 import type { AssignmentItem } from '../types/dashboard'
+import { supabase } from '../services/supabaseClient'
+
+type AssignmentRow = {
+  id: string
+  title: string
+  subject: string
+  subject_code: string
+  due_date: string
+  due_time: string
+  total_points: number
+  description: string | null
+}
+type SubmissionRow = { assignment_id: string; status: 'Pending' | 'Submitted' | 'Graded'; grade: string | null }
 
 export function AssignmentsPage() {
-  const { role } = useDashboard()
+  const { role, user, isAuthenticated, authLoading } = useDashboard()
   const [filter, setFilter] = useState<'All' | 'Pending' | 'Submitted'>('All')
-  const [assignments, setAssignments] = useState<AssignmentItem[]>(SAMPLE_ASSIGNMENTS)
+  const [assignments, setAssignments] = useState<AssignmentItem[]>([])
   const [showSubmitModal, setShowSubmitModal] = useState<AssignmentItem | null>(null)
   const [submissionFile, setSubmissionFile] = useState<string>('')
   const [submitSuccess, setSubmitSuccess] = useState(false)
+
+  useEffect(() => {
+    if (authLoading) return
+    if (!supabase || !isAuthenticated) {
+      setAssignments([])
+      return
+    }
+    let active = true
+    void (async () => {
+      const [assignmentResult, submissionResult] = await Promise.all([
+        supabase.from('assignments').select('id,title,subject,subject_code,due_date,due_time,total_points,description').order('due_date'),
+        role === 'student'
+          ? supabase.from('assignment_submissions').select('assignment_id,status,grade').eq('student_id', user.id)
+          : Promise.resolve({ data: [], error: null }),
+      ])
+      if (!active) return
+      const submissions = new Map(((submissionResult.data || []) as SubmissionRow[]).map(row => [row.assignment_id, row]))
+      setAssignments(((assignmentResult.data || []) as AssignmentRow[]).map(row => {
+        const submission = submissions.get(row.id)
+        return {
+          id: row.id,
+          title: row.title,
+          subject: row.subject,
+          subjectCode: row.subject_code,
+          dueDate: row.due_date,
+          dueTime: row.due_time,
+          totalPoints: row.total_points,
+          description: row.description || '',
+          status: submission?.status || 'Pending',
+          grade: submission?.grade || undefined,
+        }
+      }))
+    })()
+    return () => { active = false }
+  }, [authLoading, isAuthenticated, role, user.id])
 
   const filteredAssignments = assignments.filter((asg) => {
     if (filter === 'All') return true
@@ -80,7 +127,7 @@ export function AssignmentsPage() {
       </div>
 
       {/* Assignment Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {filteredAssignments.length ? <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredAssignments.map((asg) => {
           const isSubmitted = asg.status === 'Submitted'
 
@@ -154,7 +201,11 @@ export function AssignmentsPage() {
             </div>
           )
         })}
-      </div>
+      </div> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500 dark:border-navy-light dark:bg-navy-card">
+        <FileText className="mx-auto h-8 w-8 text-slate-300" />
+        <h2 className="mt-3 font-semibold text-navy dark:text-canvas">No assignments yet</h2>
+        <p className="mt-1 text-sm">Assignments will appear here after an admin adds them.</p>
+      </div>}
 
       {/* Submission Modal */}
       {showSubmitModal && (
