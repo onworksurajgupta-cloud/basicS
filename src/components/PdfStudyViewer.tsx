@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
+import { ZoomIn, ZoomOut } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { supabase } from '../services/supabaseClient'
 
@@ -8,28 +9,71 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.m
 type PdfStudyViewerProps = { materialId: string; title: string; fileUrl: string; onClose: () => void }
 type StoredProgress = { open_count: number; total_seconds: number; progress_percent: number }
 
-function PdfPage({ document, pageNumber }: { document: Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>; pageNumber: number }) {
+function PdfPage({
+  document,
+  pageNumber,
+  zoom,
+}: {
+  document: Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
+  pageNumber: number
+  zoom: number
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [pageSize, setPageSize] = useState<{ width: number; height: number } | null>(null)
+
   useEffect(() => {
     let disposed = false
     let task: ReturnType<Awaited<ReturnType<typeof document.getPage>>['render']> | undefined
     const draw = async () => {
       const page = await document.getPage(pageNumber)
       if (disposed || !canvasRef.current) return
-      const scale = Math.min(1.45, Math.max(0.85, (window.innerWidth - 90) / page.getViewport({ scale: 1 }).width))
-      const viewport = page.getViewport({ scale })
+
+      const unscaled = page.getViewport({ scale: 1 })
+      const horizontalPadding = window.innerWidth < 640 ? 32 : 96
+      const targetWidth = Math.min(1040, Math.max(280, window.innerWidth - horizontalPadding))
+      const cssScale = Math.min(3.5, Math.max(0.6, (targetWidth / unscaled.width) * zoom))
+      const outputScale = Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+
+      const viewport = page.getViewport({ scale: cssScale })
       const canvas = canvasRef.current
       const context = canvas.getContext('2d')
       if (!context) return
-      canvas.width = viewport.width
-      canvas.height = viewport.height
-      task = page.render({ canvas, canvasContext: context, viewport })
-      try { await task.promise } catch (error) { if (!disposed) console.error('PDF page render failed', error) }
+
+      const cssWidth = Math.floor(viewport.width)
+      const cssHeight = Math.floor(viewport.height)
+      canvas.width = Math.floor(viewport.width * outputScale)
+      canvas.height = Math.floor(viewport.height * outputScale)
+      setPageSize({ width: cssWidth, height: cssHeight })
+
+      context.setTransform(1, 0, 0, 1, 0, 0)
+      task = page.render({
+        canvas,
+        canvasContext: context,
+        viewport,
+        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
+      })
+      try {
+        await task.promise
+      } catch (error) {
+        if (!disposed) console.error('PDF page render failed', error)
+      }
     }
     void draw()
-    return () => { disposed = true; task?.cancel() }
-  }, [document, pageNumber])
-  return <div data-pdf-page={pageNumber} className="mb-4 flex justify-center"><canvas ref={canvasRef} className="h-auto max-w-full bg-white shadow-md" /></div>
+    return () => {
+      disposed = true
+      task?.cancel()
+    }
+  }, [document, pageNumber, zoom])
+
+  return (
+    <div data-pdf-page={pageNumber} className="mb-4 flex justify-center">
+      <canvas
+        ref={canvasRef}
+        style={pageSize ? { width: `${pageSize.width}px`, height: `${pageSize.height}px` } : undefined}
+        className="block shrink-0 bg-white shadow-md"
+      />
+    </div>
+  )
 }
 
 const formatDuration = (seconds: number) => {
@@ -45,6 +89,7 @@ export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudy
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<StoredProgress>({ open_count: 0, total_seconds: 0, progress_percent: 0 })
   const [sessionSeconds, setSessionSeconds] = useState(0)
+  const [zoom, setZoom] = useState(1)
   const progressRef = useRef(0)
   const pendingSecondsRef = useRef(0)
   const hasCountedOpenRef = useRef(false)
@@ -135,11 +180,11 @@ export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudy
   }
 
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 sm:p-5" onClick={()=>void close()}><section role="dialog" aria-modal="true" aria-label={`PDF viewer: ${title}`} className="relative flex h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-slate-100" onClick={event=>event.stopPropagation()} onContextMenu={event=>event.preventDefault()}>
-    <header className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="min-w-0"><h2 className="truncate text-sm font-bold text-navy">{title}</h2><p className="text-[10px] text-slate-500">Viewing time {formatDuration(progress.total_seconds + sessionSeconds)} · Opened {progress.open_count + 1} time(s) · Read {progress.progress_percent}% · Remaining {100-progress.progress_percent}%</p></div><button type="button" onClick={()=>void close()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-navy">Close</button></header>
+    <header className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="min-w-0"><h2 className="truncate text-sm font-bold text-navy">{title}</h2><p className="text-[10px] text-slate-500">Viewing time {formatDuration(progress.total_seconds + sessionSeconds)} · Opened {progress.open_count + 1} time(s) · Read {progress.progress_percent}% · Remaining {100-progress.progress_percent}%</p></div><div className="flex items-center gap-1.5"><div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"><button type="button" aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(0.75,Number((z-0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomOut className="h-3.5 w-3.5"/></button><button type="button" aria-label="Reset zoom" onClick={()=>setZoom(1)} className="px-2 text-xs font-bold text-navy cursor-pointer">{Math.round(zoom*100)}%</button><button type="button" aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(2.5,Number((z+0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomIn className="h-3.5 w-3.5"/></button></div><button type="button" onClick={()=>void close()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-navy cursor-pointer">Close</button></div></header>
     {error && <div role="status" className="z-10 bg-amber-50 p-2 text-xs text-amber-900">{error}</div>}
     {loading && <div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Loading PDF…</div>}
-    {pdfDocument && <div ref={scrollRef} onScroll={updateProgress} onContextMenu={event=>event.preventDefault()} className="relative min-h-0 flex-1 overflow-y-auto px-2 py-4 sm:px-8" style={{ userSelect: 'none' }}>
-      {Array.from({ length: pdfDocument.numPages }, (_, index) => <PdfPage key={index+1} document={pdfDocument} pageNumber={index+1} />)}
+    {pdfDocument && <div ref={scrollRef} onScroll={updateProgress} onContextMenu={event=>event.preventDefault()} className="relative min-h-0 flex-1 overflow-auto px-2 py-4 sm:px-8" style={{ userSelect: 'none' }}>
+      {Array.from({ length: pdfDocument.numPages }, (_, index) => <PdfPage key={index+1} document={pdfDocument} pageNumber={index+1} zoom={zoom} />)}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 grid place-items-center overflow-hidden"><span className="-rotate-25 whitespace-nowrap rounded bg-white/20 px-3 py-1 text-xl font-bold tracking-widest text-slate-900/25 sm:text-4xl">basicS · {user.name} · {user.email}</span></div>
       <div className="sticky bottom-2 z-30 mx-auto h-1.5 max-w-2xl overflow-hidden rounded-full bg-slate-300/70"><div className="h-full bg-teal transition-all" style={{width:`${progress.progress_percent}%`}}/></div>
     </div>}
