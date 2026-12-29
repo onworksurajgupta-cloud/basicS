@@ -85,7 +85,7 @@ export function CoursesPage() {
         <div className="flex items-center gap-2 self-start sm:self-auto">
           {isAdminView && (
             <Link
-              to="/admin"
+              to="/admin?tab=courses"
               className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs gap-1.5 whitespace-nowrap`}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -184,7 +184,7 @@ export function CoursesPage() {
             </p>
             {isAdminView && !searchQuery && (
               <Link
-                to="/admin"
+                to="/admin?tab=courses"
                 className={`${BUTTON_STYLES.primary} mt-4 px-4 py-2 text-xs gap-1.5`}
               >
                 <Plus className="w-3.5 h-3.5" />

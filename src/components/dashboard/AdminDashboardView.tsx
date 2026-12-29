@@ -61,21 +61,21 @@ export function AdminDashboardView() {
       title: 'Courses Offered',
       instruction: 'Add a new course, update details, or remove a course.',
       cta: 'Add / Remove Courses',
-      to: '/admin',
+      to: '/admin?tab=courses',
       icon: BookOpen,
     },
     {
       title: 'Study materials to be given',
       instruction: 'Upload PDF notes, add links, or delete old files.',
       cta: 'Add / Remove Materials',
-      to: '/admin',
+      to: '/admin?tab=materials',
       icon: BookMarked,
     },
     {
       title: 'Tests to Give',
       instruction: 'Create MCQ/MSQ tests, generate with AI, publish, or remove.',
       cta: 'Create / Remove Tests',
-      to: '/admin',
+      to: '/admin?tab=tests',
       icon: FileCheck2,
     },
     {
@@ -157,9 +157,9 @@ export function AdminDashboardView() {
         <article className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-navy-light/40 dark:bg-navy">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-navy-light/30">
             <h2 className="flex items-center gap-2 text-base font-bold text-navy dark:text-canvas"><BookOpen className="h-4 w-4 text-teal" />Courses Offered</h2>
-            <Link to="/admin" className="text-xs font-semibold text-teal hover:underline">Add / Remove</Link>
+            <Link to="/admin?tab=courses" className="text-xs font-semibold text-teal hover:underline">Add / Remove</Link>
           </div>
-          {catalogCourses.length ? <ul className="space-y-3">{catalogCourses.map(course => <li key={course.id} className="rounded-xl border border-slate-100 p-3 text-sm dark:border-navy-light/30"><span className="font-semibold text-navy dark:text-canvas">{course.code} — {course.name}</span></li>)}</ul> : <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center dark:border-navy-light/40"><p className="font-semibold text-navy dark:text-canvas">No courses offered yet</p><p className="mt-1 text-sm text-slate-500">Add your first course from Add / Remove Content.</p><Link to="/admin" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-teal hover:underline"><Plus className="h-4 w-4" />Add a course</Link></div>}
+          {catalogCourses.length ? <ul className="space-y-3">{catalogCourses.map(course => <li key={course.id} className="rounded-xl border border-slate-100 p-3 text-sm dark:border-navy-light/30"><span className="font-semibold text-navy dark:text-canvas">{course.code} — {course.name}</span></li>)}</ul> : <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center dark:border-navy-light/40"><p className="font-semibold text-navy dark:text-canvas">No courses offered yet</p><p className="mt-1 text-sm text-slate-500">Add your first course from Add / Remove Content.</p><Link to="/admin?tab=courses" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-teal hover:underline"><Plus className="h-4 w-4" />Add a course</Link></div>}
         </article>
 
         <article className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-navy-light/40 dark:bg-navy">

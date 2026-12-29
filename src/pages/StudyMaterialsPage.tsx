@@ -58,7 +58,7 @@ export function StudyMaterialsPage() {
 
         {isAdminView && (
           <Link
-            to="/admin"
+            to="/admin?tab=materials"
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
@@ -95,7 +95,7 @@ export function StudyMaterialsPage() {
             </p>
             {isAdminView && (
               <Link
-                to="/admin"
+                to="/admin?tab=materials"
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark"
               >
                 <Plus className="w-3.5 h-3.5" />
