@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Sparkles,
   AlertCircle,
+  Plus,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
@@ -17,6 +18,7 @@ import { supabase } from '../services/supabaseClient'
 export function SubjectDetailPage() {
   const { subjectId } = useParams<{ subjectId: string }>()
   const {
+    role,
     catalogCourses,
     enrollments,
     isAuthenticated,
@@ -24,6 +26,7 @@ export function SubjectDetailPage() {
     enrollInCourseAction,
     user,
   } = useDashboard()
+  const isAdminView = role === 'admin'
   const navigate = useNavigate()
 
   const subject = catalogCourses.find((s) => s.id === subjectId)
@@ -301,15 +304,41 @@ export function SubjectDetailPage() {
         {/* ================= TAB 2: STUDY MATERIALS ================= */}
         {activeTab === 'materials' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold text-navy dark:text-canvas">
-              Study Materials &amp; PDFs
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-navy dark:text-canvas">
+                Study Materials &amp; PDFs
+              </h3>
+              {isAdminView && (
+                <Link
+                  to={`/admin?tab=materials&courseId=${subject.id}`}
+                  className={`${BUTTON_STYLES.primary} px-3.5 py-1.5 text-xs gap-1.5`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Material</span>
+                </Link>
+              )}
+            </div>
 
             <div className="space-y-3">
               {subject.studyMaterials.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
-                  <p className="text-sm font-semibold text-navy dark:text-canvas">Study materials will be added soon</p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">PDFs and notes will appear here when the instructor uploads them.</p>
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center space-y-2">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">
+                    {isAdminView ? 'No study materials in this course yet' : 'Study materials will be added soon'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isAdminView
+                      ? 'This course starts empty. Add PDFs or notes specifically to this course.'
+                      : 'PDFs and notes will appear here when the instructor uploads them.'}
+                  </p>
+                  {isAdminView && (
+                    <Link
+                      to={`/admin?tab=materials&courseId=${subject.id}`}
+                      className={`${BUTTON_STYLES.primary} mt-2 px-4 py-2 text-xs gap-1.5`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Material to {subject.code}</span>
+                    </Link>
+                  )}
                 </div>
               ) : subject.studyMaterials.map((mat) => (
                 <div

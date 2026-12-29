@@ -34,6 +34,7 @@ export function AdminContentPage() {
   const { isAuthenticated, role, authLoading, refreshCatalog } = useDashboard()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = parseTab(searchParams.get('tab'))
+  const preselectedCourseId = searchParams.get('courseId') || ''
 
   const [courses, setCourses] = useState<Course[]>([])
   const [materials, setMaterials] = useState<Material[]>([])
@@ -41,9 +42,11 @@ export function AdminContentPage() {
   const [readingReports, setReadingReports] = useState<ReadingReport[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [lastAddedCourse, setLastAddedCourse] = useState<{ id: string; code: string; name: string } | null>(null)
 
   const [courseForm, setCourseForm] = useState<Course>({ id: '', code: '', name: '', level: '', description: '', instructor: '' })
   const [materialForm, setMaterialForm] = useState({ id: '', course_id: '', title: '', type: 'PDF', description: '', download_url: '' })
+  const activeMaterialCourseId = materialForm.course_id || preselectedCourseId
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null)
   const [testForm, setTestForm] = useState({ id: '', title: '', course_id: '', type: 'Quiz', question_mode: 'MSQ' as 'MCQ' | 'MSQ', duration: '20 minutes', passing_score: 70 })
   const [markingScheme, setMarkingScheme] = useState<MarkingScheme>(defaultMarkingScheme)
@@ -51,9 +54,14 @@ export function AdminContentPage() {
   const [questionSource, setQuestionSource] = useState<'manual' | 'ai'>('manual')
   const [aiForm, setAiForm] = useState({ topic: '', subtopics: '', count: 10, difficulty: 'Mixed' })
 
-  const setTab = (tab: AdminTab) => {
+  const setTab = (tab: AdminTab, courseId?: string) => {
     setMessage('')
-    setSearchParams({ tab })
+    if (courseId) {
+      setMaterialForm(prev => ({ ...prev, id: '', course_id: courseId }))
+      setSearchParams({ tab, courseId })
+    } else {
+      setSearchParams({ tab })
+    }
   }
 
   const generateQuestions = async () => {
@@ -130,17 +138,21 @@ export function AdminContentPage() {
     if (!db) return
     event.preventDefault(); setBusy(true); setMessage('')
     const id = courseForm.id.trim() || courseForm.code.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    const savedCode = courseForm.code.trim()
+    const savedName = courseForm.name.trim()
+    const isUpdate = Boolean(courseForm.id)
     const { error } = await db.from('courses').upsert({
       id,
-      code: courseForm.code.trim(),
-      name: courseForm.name.trim(),
+      code: savedCode,
+      name: savedName,
       level: courseForm.level.trim(),
       description: courseForm.description?.trim() || null,
       instructor: courseForm.instructor?.trim() || null,
     })
     setBusy(false)
-    setMessage(error ? error.message : courseForm.id ? 'Course updated.' : 'Course added.')
+    setMessage(error ? error.message : isUpdate ? 'Course updated.' : `Course "${savedCode} · ${savedName}" created with an empty materials section.`)
     if (!error) {
+      if (!isUpdate) setLastAddedCourse({ id, code: savedCode, name: savedName })
       setCourseForm({ id: '', code: '', name: '', level: '', description: '', instructor: '' })
       await load()
       await refreshCatalog()
@@ -157,13 +169,13 @@ export function AdminContentPage() {
         setBusy(false); setMessage('Choose a PDF file smaller than 50 MB.'); return
       }
       const safeName = selectedPdf.name.replace(/[^a-zA-Z0-9._-]/g, '-')
-      filePath = `${materialForm.course_id}/${crypto.randomUUID()}-${safeName}`
+      filePath = `${activeMaterialCourseId}/${crypto.randomUUID()}-${safeName}`
       const { error: uploadError } = await db.storage.from('study-materials').upload(filePath, selectedPdf, { contentType: 'application/pdf' })
       if (uploadError) { setBusy(false); setMessage(uploadError.message); return }
     }
     const { error } = await db.from('study_materials').upsert({
       id: materialForm.id || crypto.randomUUID(),
-      course_id: materialForm.course_id,
+      course_id: activeMaterialCourseId,
       title: materialForm.title.trim(),
       type: materialForm.type.trim() || 'PDF',
       description: materialForm.description.trim() || null,
@@ -171,9 +183,10 @@ export function AdminContentPage() {
     })
     if (error && selectedPdf && filePath) await db.storage.from('study-materials').remove([filePath])
     setBusy(false)
-    setMessage(error ? error.message : materialForm.id ? 'Study material updated.' : 'Study material added.')
+    const selectedCourse = courses.find(c => c.id === activeMaterialCourseId)
+    setMessage(error ? error.message : materialForm.id ? 'Study material updated.' : `Study material added to ${selectedCourse ? `${selectedCourse.code} · ${selectedCourse.name}` : 'selected course'}.`)
     if (!error) {
-      setMaterialForm({ id: '', course_id: '', title: '', type: 'PDF', description: '', download_url: '' })
+      setMaterialForm(prev => ({ id: '', course_id: prev.course_id, title: '', type: 'PDF', description: '', download_url: '' }))
       setSelectedPdf(null)
       await load()
       await refreshCatalog()
@@ -285,8 +298,22 @@ export function AdminContentPage() {
       </header>
 
       {message && (
-        <div role="status" className="rounded-lg border border-teal/30 bg-teal/10 p-3 text-sm text-navy dark:text-canvas">
-          {message}
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal/30 bg-teal/10 p-3 text-sm text-navy dark:text-canvas">
+          <span>{message}</span>
+          {activeTab === 'courses' && lastAddedCourse && (
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <Link to={`/courses/${lastAddedCourse.id}`} className="rounded-lg bg-white px-3 py-1.5 text-navy border border-slate-200 hover:border-teal">
+                Open Course
+              </Link>
+              <button
+                type="button"
+                onClick={() => setTab('materials', lastAddedCourse.id)}
+                className="rounded-lg bg-teal px-3 py-1.5 text-white hover:bg-teal-dark cursor-pointer"
+              >
+                + Add Material to {lastAddedCourse.code}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -420,158 +447,211 @@ export function AdminContentPage() {
       {/* ================= TAB 2: STUDY MATERIALS ================= */}
       {activeTab === 'materials' && (
         <section className="space-y-6">
-          <form onSubmit={saveMaterial} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-base font-bold text-navy dark:text-canvas">
-                <FileText className="h-4 w-4 text-teal" />
-                {materialForm.id ? 'Edit Study Material' : 'Add Study Material'}
-              </h2>
-              {materialForm.id && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMaterialForm({ id: '', course_id: '', title: '', type: 'PDF', description: '', download_url: '' })
-                    setSelectedPdf(null)
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-navy cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" /> Cancel edit
-                </button>
-              )}
+          {courses.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 p-6 text-center space-y-3 dark:bg-navy-card">
+              <h2 className="text-base font-bold text-navy dark:text-canvas">Create a course first</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Study materials belong inside a course. Create your course first, then come back here to add materials to it.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab('courses')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Go to Add Course
+              </button>
             </div>
-
-            {courses.length === 0 && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                Add at least one course first under{' '}
-                <button type="button" onClick={() => setTab('courses')} className="font-bold underline cursor-pointer">
-                  Courses Offered
-                </button>
-                .
+          ) : (
+            <form onSubmit={saveMaterial} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-bold text-navy dark:text-canvas">
+                  <FileText className="h-4 w-4 text-teal" />
+                  {materialForm.id ? 'Edit Study Material' : 'Add Study Material'}
+                </h2>
+                {materialForm.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaterialForm(prev => ({ id: '', course_id: prev.course_id, title: '', type: 'PDF', description: '', download_url: '' }))
+                      setSelectedPdf(null)
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-navy cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" /> Cancel edit
+                  </button>
+                )}
               </div>
-            )}
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Course *
-                <select
-                  required
-                  className={`${fieldClass} mt-1`}
-                  value={materialForm.course_id}
-                  onChange={e => setMaterialForm({ ...materialForm, course_id: e.target.value })}
-                >
-                  <option value="">Choose course</option>
-                  {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-                </select>
-              </label>
+              {/* Step 1: Ask which course first */}
+              <div className="rounded-xl border border-teal/25 bg-teal/5 p-3.5 space-y-2">
+                <label className="block text-xs font-bold text-navy dark:text-canvas">
+                  Step 1: Which course should this material be added to? *
+                  <select
+                    required
+                    className={`${fieldClass} mt-1.5`}
+                    value={activeMaterialCourseId}
+                    onChange={e => {
+                      const nextId = e.target.value
+                      setMaterialForm({ ...materialForm, course_id: nextId })
+                      setSearchParams(nextId ? { tab: 'materials', courseId: nextId } : { tab: 'materials' })
+                    }}
+                  >
+                    <option value="">Select a course…</option>
+                    {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+                  </select>
+                </label>
+                {!activeMaterialCourseId && (
+                  <p className="text-[11px] text-slate-500">
+                    Choose a course above to unlock the material upload fields.
+                  </p>
+                )}
+              </div>
 
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Material type
-                <input
-                  className={`${fieldClass} mt-1`}
-                  placeholder="PDF, Notes, Formula Sheet"
-                  value={materialForm.type}
-                  onChange={e => setMaterialForm({ ...materialForm, type: e.target.value })}
-                />
-              </label>
-            </div>
+              {/* Step 2: Material fields only shown after a course is chosen */}
+              {activeMaterialCourseId && (
+                <div className="space-y-4 pt-1">
+                  <div className="text-xs font-bold text-navy dark:text-canvas">
+                    Step 2: Material details for{' '}
+                    <span className="text-teal">
+                      {courses.find(c => c.id === activeMaterialCourseId)?.code} · {courses.find(c => c.id === activeMaterialCourseId)?.name}
+                    </span>
+                  </div>
 
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Material title *
-              <input
-                required
-                className={`${fieldClass} mt-1`}
-                placeholder="e.g. Unit 1 Formula Sheet"
-                value={materialForm.title}
-                onChange={e => setMaterialForm({ ...materialForm, title: e.target.value })}
-              />
-            </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Material title *
+                      <input
+                        required
+                        className={`${fieldClass} mt-1`}
+                        placeholder="e.g. Unit 1 Formula Sheet"
+                        value={materialForm.title}
+                        onChange={e => setMaterialForm({ ...materialForm, title: e.target.value })}
+                      />
+                    </label>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Upload PDF (max 50 MB)
-                <input
-                  className={`${fieldClass} mt-1`}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={e => setSelectedPdf(e.target.files?.[0] || null)}
-                />
-                {selectedPdf && <span className="mt-1 block text-[11px] text-teal">Selected: {selectedPdf.name}</span>}
-              </label>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Material type
+                      <input
+                        className={`${fieldClass} mt-1`}
+                        placeholder="PDF, Notes, Formula Sheet"
+                        value={materialForm.type}
+                        onChange={e => setMaterialForm({ ...materialForm, type: e.target.value })}
+                      />
+                    </label>
+                  </div>
 
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Or paste external PDF URL
-                <input
-                  className={`${fieldClass} mt-1`}
-                  placeholder="https://..."
-                  type="url"
-                  value={materialForm.download_url.startsWith('http') ? materialForm.download_url : ''}
-                  onChange={e => setMaterialForm({ ...materialForm, download_url: e.target.value })}
-                />
-              </label>
-            </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Upload PDF (max 50 MB)
+                      <input
+                        className={`${fieldClass} mt-1`}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={e => setSelectedPdf(e.target.files?.[0] || null)}
+                      />
+                      {selectedPdf && <span className="mt-1 block text-[11px] text-teal">Selected: {selectedPdf.name}</span>}
+                    </label>
 
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Short note (optional)
-              <input
-                className={`${fieldClass} mt-1`}
-                placeholder="Optional note for students"
-                value={materialForm.description}
-                onChange={e => setMaterialForm({ ...materialForm, description: e.target.value })}
-              />
-            </label>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Or paste external PDF URL
+                      <input
+                        className={`${fieldClass} mt-1`}
+                        placeholder="https://..."
+                        type="url"
+                        value={materialForm.download_url.startsWith('http') ? materialForm.download_url : ''}
+                        onChange={e => setMaterialForm({ ...materialForm, download_url: e.target.value })}
+                      />
+                    </label>
+                  </div>
 
-            <button
-              disabled={busy || courses.length === 0}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark disabled:opacity-50 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {busy ? 'Saving…' : materialForm.id ? 'Update material' : 'Add material'}
-            </button>
-          </form>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Short note (optional)
+                    <input
+                      className={`${fieldClass} mt-1`}
+                      placeholder="Optional note for students"
+                      value={materialForm.description}
+                      onChange={e => setMaterialForm({ ...materialForm, description: e.target.value })}
+                    />
+                  </label>
+
+                  <button
+                    disabled={busy}
+                    className="inline-flex items-center gap-2 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {busy ? 'Saving…' : materialForm.id ? 'Update material' : 'Add material to selected course'}
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card space-y-3">
-            <h3 className="text-sm font-bold text-navy dark:text-canvas">Study materials to be given ({materials.length})</h3>
-            {materials.length === 0 ? (
-              <p className="text-xs text-slate-500">No study materials yet. Add one above.</p>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-navy-light/40">
-                {materials.map(m => (
-                  <div key={m.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMaterialForm({ id: m.id, course_id: m.course_id, title: m.title, type: m.type, description: m.description || '', download_url: m.download_url || '' })
-                        setSelectedPdf(null)
-                      }}
-                      className="min-w-0 flex-1 truncate text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
-                    >
-                      <span className="font-semibold">{m.title}</span>{' '}
-                      <span className="text-xs text-slate-400">({m.type})</span>
-                    </button>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMaterialForm({ id: m.id, course_id: m.course_id, title: m.title, type: m.type, description: m.description || '', download_url: m.download_url || '' })
-                          setSelectedPdf(null)
-                        }}
-                        className="text-xs font-semibold text-teal hover:underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${m.title}`}
-                        onClick={() => void deleteMaterial(m.id)}
-                        className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <h3 className="text-sm font-bold text-navy dark:text-canvas">
+              {activeMaterialCourseId
+                ? `Materials in ${courses.find(c => c.id === activeMaterialCourseId)?.code || 'selected course'}`
+                : `All Study Materials (${materials.length})`}
+            </h3>
+            {(() => {
+              const visibleMaterials = activeMaterialCourseId
+                ? materials.filter(m => m.course_id === activeMaterialCourseId)
+                : materials
+
+              if (visibleMaterials.length === 0) {
+                return (
+                  <p className="text-xs text-slate-500">
+                    {activeMaterialCourseId
+                      ? 'This course has no study materials yet. Add one above.'
+                      : 'No study materials yet.'}
+                  </p>
+                )
+              }
+
+              return (
+                <div className="divide-y divide-slate-100 dark:divide-navy-light/40">
+                  {visibleMaterials.map(m => {
+                    const courseCode = courses.find(c => c.id === m.course_id)?.code
+                    return (
+                      <div key={m.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMaterialForm({ id: m.id, course_id: m.course_id, title: m.title, type: m.type, description: m.description || '', download_url: m.download_url || '' })
+                            setSelectedPdf(null)
+                          }}
+                          className="min-w-0 flex-1 truncate text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
+                        >
+                          {courseCode && <span className="mr-2 text-xs font-bold text-teal">{courseCode}</span>}
+                          <span className="font-semibold">{m.title}</span>{' '}
+                          <span className="text-xs text-slate-400">({m.type})</span>
+                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMaterialForm({ id: m.id, course_id: m.course_id, title: m.title, type: m.type, description: m.description || '', download_url: m.download_url || '' })
+                              setSelectedPdf(null)
+                            }}
+                            className="text-xs font-semibold text-teal hover:underline cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${m.title}`}
+                            onClick={() => void deleteMaterial(m.id)}
+                            className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })()}
           </div>
         </section>
       )}
