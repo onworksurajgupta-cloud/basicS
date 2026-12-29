@@ -10,6 +10,8 @@ import {
   FileText,
   History,
   ArrowRight,
+  Radio,
+  Video,
 } from 'lucide-react'
 import { useDashboard } from '../../context/DashboardContext'
 import { supabase } from '../../services/supabaseClient'
@@ -58,6 +60,20 @@ export function AdminDashboardView() {
 
   const adminActions = [
     {
+      title: 'Direct Go Live',
+      instruction: 'Start a live class right now and let students join immediately.',
+      cta: 'Go Live Now',
+      to: '/go-live',
+      icon: Radio,
+    },
+    {
+      title: 'Record a Lecture',
+      instruction: 'Record your camera or screen and post it into a course.',
+      cta: 'Record Lecture',
+      to: '/record-lecture',
+      icon: Video,
+    },
+    {
       title: 'Courses Offered',
       instruction: 'Add a new course, update details, or remove a course.',
       cta: 'Add / Remove Courses',
@@ -80,24 +96,10 @@ export function AdminDashboardView() {
     },
     {
       title: 'Students Enrolled',
-      instruction: 'Check who has signed up and which courses they joined.',
+      instruction: 'Check enrolled students and click their report strip.',
       cta: 'View Students Enrolled',
       to: '/students',
       icon: Users,
-    },
-    {
-      title: 'Assignments to be given',
-      instruction: 'Review assignments and schedule due dates for students.',
-      cta: 'Open Assignments',
-      to: '/assignments',
-      icon: FileText,
-    },
-    {
-      title: 'History & Calendar',
-      instruction: 'Review class history or schedule upcoming sessions & tests.',
-      cta: 'View History',
-      to: '/online-class',
-      icon: History,
     },
   ]
 
@@ -109,9 +111,17 @@ export function AdminDashboardView() {
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-navy dark:text-canvas sm:text-3xl">Manage basicS Admin</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Add, edit, or remove courses, study materials, and tests to give to your students.</p>
         </div>
-        <Link to="/admin" className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-teal-dark">
-          <Plus className="h-4 w-4" /><span>Add / Remove Content</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/go-live" className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-rose-700">
+            <Radio className="h-4 w-4" /><span>Go Live</span>
+          </Link>
+          <Link to="/record-lecture" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy shadow-xs transition-colors hover:border-teal dark:border-navy-light dark:bg-navy dark:text-canvas">
+            <Video className="h-4 w-4 text-teal" /><span>Record Lecture</span>
+          </Link>
+          <Link to="/admin?tab=courses" className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-teal-dark">
+            <Plus className="h-4 w-4" /><span>Add / Remove Content</span>
+          </Link>
+        </div>
       </header>
 
       <section className="grid grid-cols-1 gap-5 md:grid-cols-3" aria-label="Current database totals">
@@ -173,6 +183,8 @@ export function AdminDashboardView() {
 
       <nav className="flex flex-wrap justify-center gap-3 pt-2 text-xs">
         <Link to="/students" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-2 font-semibold text-navy shadow-xs transition-colors hover:border-teal dark:border-navy-light/40 dark:bg-navy dark:text-canvas"><Users className="h-3.5 w-3.5 text-teal" />Students Enrolled ({studentCount})</Link>
+        <Link to="/assignments" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-2 font-semibold text-navy shadow-xs transition-colors hover:border-teal dark:border-navy-light/40 dark:bg-navy dark:text-canvas"><FileText className="h-3.5 w-3.5 text-teal" />Assignments to be given</Link>
+        <Link to="/online-class" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-2 font-semibold text-navy shadow-xs transition-colors hover:border-teal dark:border-navy-light/40 dark:bg-navy dark:text-canvas"><History className="h-3.5 w-3.5 text-teal" />History</Link>
         <Link to="/calendar" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-2 font-semibold text-navy shadow-xs transition-colors hover:border-teal dark:border-navy-light/40 dark:bg-navy dark:text-canvas"><Calendar className="h-3.5 w-3.5 text-gold" />Calendar</Link>
       </nav>
     </div>

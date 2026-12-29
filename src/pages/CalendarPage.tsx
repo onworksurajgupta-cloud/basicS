@@ -16,10 +16,13 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
+import { supabase } from '../services/supabaseClient'
 import type { CalendarEventItem } from '../types/dashboard'
 
 export function CalendarPage() {
   const {
+    role,
+    user,
     selectedDate,
     setSelectedDate,
     events,
@@ -50,7 +53,6 @@ export function CalendarPage() {
   const [newTime, setNewTime] = useState('5:00 PM – 6:00 PM')
   const [newType, setNewType] = useState<CalendarEventItem['type']>('task')
   const [newSubjectCode, setNewSubjectCode] = useState('General')
-  const [newPriority, setNewPriority] = useState<'low' | 'medium' | 'high'>('medium')
   const [newLocationUrl, setNewLocationUrl] = useState('')
   const [newDescription, setNewDescription] = useState('')
 
@@ -87,7 +89,7 @@ export function CalendarPage() {
     setShowAddModal(true)
   }
 
-  const handleCreateEvent = (e: React.FormEvent) => {
+  const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim()) return
 
@@ -97,13 +99,35 @@ export function CalendarPage() {
       time: newTime.trim() || 'All Day',
       type: newType,
       subjectCode: newSubjectCode === 'None' ? undefined : newSubjectCode,
-      priority: newPriority,
       locationOrUrl: newLocationUrl.trim() || undefined,
       description: newDescription.trim() || undefined,
       completed: false,
     })
 
-    setModalSuccessMsg(`"${newTitle}" added to your real-time schedule!`)
+    let syncedRemote = false
+    if (supabase && role === 'admin' && newType === 'class') {
+      const course = catalogCourses.find(c => c.code === newSubjectCode)
+      const { error } = await supabase.from('online_classes').insert({
+        id: `sched-${crypto.randomUUID()}`,
+        course_id: course?.id || null,
+        title: newTitle.trim(),
+        subject: course?.name || 'General Session',
+        subject_code: course?.code || newSubjectCode || 'LIVE',
+        instructor: user.name || 'Instructor',
+        class_date: newDate,
+        class_time: newTime.trim() || 'Scheduled',
+        status: 'Scheduled',
+        google_meet_url: newLocationUrl.trim() || null,
+        description: newDescription.trim() || null,
+      })
+      if (!error) syncedRemote = true
+    }
+
+    setModalSuccessMsg(
+      syncedRemote
+        ? `"${newTitle}" scheduled & shared with students!`
+        : `"${newTitle}" saved locally on this browser.`
+    )
     setTimeout(() => {
       setModalSuccessMsg(null)
       setShowAddModal(false)
@@ -650,43 +674,40 @@ export function CalendarPage() {
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <h4 className="text-sm font-bold text-navy dark:text-canvas">{modalSuccessMsg}</h4>
-                <p className="text-xs text-slate-400">Saved to local session and Supabase synchronization queue.</p>
               </div>
             ) : (
-              <form onSubmit={handleCreateEvent} className="space-y-4">
+              <form onSubmit={(e) => void handleCreateEvent(e)} className="space-y-4">
                 {/* Title */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">
-                    Event / Task Title *
+                    Title *
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Mohr's Circle Lecture, FEA Truss Assignment, Revise Formula Sheet"
+                    placeholder="e.g. Unit 1 Live Class or Revise Formulas"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs sm:text-sm text-navy dark:text-canvas focus:outline-none focus:border-teal"
                   />
                 </div>
 
-                {/* Category / Type Grid */}
+                {/* Simple 4-Option Activity Type */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                    Activity Type
+                    Type
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
-                      { id: 'task', label: '✅ Task / To-Do' },
-                      { id: 'class', label: '🎓 Live Class' },
-                      { id: 'test', label: '📝 Exam / Test' },
-                      { id: 'assignment', label: '📚 Assignment' },
-                      { id: 'meeting', label: '👥 Discussion' },
-                      { id: 'reminder', label: '⏰ Reminder' },
+                      { id: 'task', label: 'Task' },
+                      { id: 'class', label: 'Live Class' },
+                      { id: 'test', label: 'Test' },
+                      { id: 'assignment', label: 'Assignment' },
                     ].map((t) => (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => setNewType(t.id as any)}
+                        onClick={() => setNewType(t.id as CalendarEventItem['type'])}
                         className={`p-2 rounded-lg text-xs font-bold text-center border transition-all cursor-pointer ${
                           newType === t.id
                             ? 'bg-teal text-white border-teal shadow-xs'
@@ -713,10 +734,10 @@ export function CalendarPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Time Slot</label>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Time</label>
                     <input
                       type="text"
-                      placeholder="e.g. 5:00 PM – 6:30 PM"
+                      placeholder="e.g. 5:00 PM"
                       value={newTime}
                       onChange={(e) => setNewTime(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
@@ -724,50 +745,34 @@ export function CalendarPage() {
                   </div>
                 </div>
 
-                {/* Subject Code & Priority */}
+                {/* Course & Optional Link */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">
-                      Subject Tag
+                      Course (Optional)
                     </label>
                     <select
                       value={newSubjectCode}
                       onChange={(e) => setNewSubjectCode(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
                     >
-                      <option value="General">General / Personal</option>
+                      <option value="General">General</option>
                       {catalogCourses.map((course) => <option key={course.id} value={course.code}>{course.code} ({course.name})</option>)}
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">
-                      Priority Level
+                      Meeting Link (Optional)
                     </label>
-                    <select
-                      value={newPriority}
-                      onChange={(e) => setNewPriority(e.target.value as any)}
+                    <input
+                      type="text"
+                      placeholder="https://meet.google.com/..."
+                      value={newLocationUrl}
+                      onChange={(e) => setNewLocationUrl(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
-                    >
-                      <option value="low">Low Priority</option>
-                      <option value="medium">Medium Priority</option>
-                      <option value="high">High / Urgent</option>
-                    </select>
+                    />
                   </div>
-                </div>
-
-                {/* Location / Meeting URL (optional) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">
-                    Meeting Link or Room (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. https://meet.google.com/xyz or CAD Laboratory"
-                    value={newLocationUrl}
-                    onChange={(e) => setNewLocationUrl(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-navy-dark rounded-lg border border-slate-200 dark:border-navy-light text-xs text-navy dark:text-canvas focus:outline-none focus:border-teal"
-                  />
                 </div>
 
                 {/* Description */}

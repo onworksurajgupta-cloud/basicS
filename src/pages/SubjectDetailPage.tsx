@@ -9,12 +9,13 @@ import {
   Sparkles,
   AlertCircle,
   Plus,
+  X,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
 import { PdfStudyViewer } from '../components/PdfStudyViewer'
 import { MaterialLearningOutcomeBox } from '../components/MaterialLearningOutcomeBox'
-import { supabase } from '../services/supabaseClient'
+import { supabase, recordClassActivity } from '../services/supabaseClient'
 import { formatUploadDateTime } from '../services/performanceService'
 
 export function SubjectDetailPage() {
@@ -44,6 +45,8 @@ export function SubjectDetailPage() {
     text: string
   } | null>(null)
   const [activeMaterial, setActiveMaterial] = useState<{ id: string; title: string; url: string } | null>(null)
+  const [activeLectureVideo, setActiveLectureVideo] = useState<{ title: string; url: string } | null>(null)
+  const [lectureVideoError, setLectureVideoError] = useState('')
   const [materialProgress, setMaterialProgress] = useState<
     Record<
       string,
@@ -149,6 +152,35 @@ export function SubjectDetailPage() {
         ? `You are already enrolled in ${subject.name}.`
         : `Successfully enrolled in ${subject.name}!`,
     })
+  }
+
+  const openLectureVideo = async (lec: { id: string; title: string; videoUrl?: string }) => {
+    if (!lec.videoUrl) return
+    setLectureVideoError('')
+    if (isAuthenticated && !isAdminAccount) {
+      await recordClassActivity({
+        studentId: user.id,
+        activityType: 'recording',
+        targetId: lec.id,
+        targetTitle: lec.title,
+        attended: true,
+        progressPercent: 100,
+      })
+    }
+
+    if (/^https?:\/\//i.test(lec.videoUrl)) {
+      window.open(lec.videoUrl, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (!supabase) return
+    const { data, error } = await supabase.storage
+      .from('recorded-lectures')
+      .createSignedUrl(lec.videoUrl, 60 * 60)
+    if (error || !data?.signedUrl) {
+      setLectureVideoError(error?.message || 'Could not play this recording. Enroll in the course first.')
+      return
+    }
+    setActiveLectureVideo({ title: lec.title, url: data.signedUrl })
   }
 
   return (
@@ -283,15 +315,47 @@ export function SubjectDetailPage() {
         {/* ================= TAB 1: UNITS & LECTURES ================= */}
         {activeTab === 'units' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold text-navy dark:text-canvas">
-              Course Units
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-navy dark:text-canvas">
+                Course Units &amp; Recorded Lectures
+              </h3>
+              {isAdminView && (
+                <Link
+                  to="/record-lecture"
+                  className={`${BUTTON_STYLES.primary} px-3.5 py-1.5 text-xs gap-1.5`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Record Lecture</span>
+                </Link>
+              )}
+            </div>
+
+            {lectureVideoError && (
+              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                {lectureVideoError}
+              </div>
+            )}
 
             <div className="space-y-3">
               {subject.units.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center">
-                  <p className="text-sm font-semibold text-navy dark:text-canvas">Course content will be added soon</p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Units and lectures will appear here once the instructor adds them.</p>
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-navy-light/50 p-6 text-center space-y-2">
+                  <p className="text-sm font-semibold text-navy dark:text-canvas">
+                    {isAdminView ? 'No recorded lectures or units yet' : 'Course content will be added soon'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {isAdminView
+                      ? 'Record a lecture and post it to this course from Record a Lecture.'
+                      : 'Units and lectures will appear here once the instructor adds them.'}
+                  </p>
+                  {isAdminView && (
+                    <Link
+                      to="/record-lecture"
+                      className={`${BUTTON_STYLES.primary} mt-2 px-4 py-2 text-xs gap-1.5`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Record a Lecture</span>
+                    </Link>
+                  )}
                 </div>
               ) : subject.units.map((unit) => {
                 const isExpanded = expandedUnitId === unit.id
@@ -331,16 +395,27 @@ export function SubjectDetailPage() {
                         {unit.lectures.map((lec) => (
                           <div
                             key={lec.id}
-                            className="p-3 rounded-lg bg-slate-50 dark:bg-navy/40 flex items-center justify-between text-xs hover:border-teal transition-all"
+                            className="p-3 rounded-lg bg-slate-50 dark:bg-navy/40 flex items-center justify-between gap-2 text-xs hover:border-teal transition-all"
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               <PlayCircle className="w-4 h-4 text-teal shrink-0" />
-                              <span className="font-medium text-navy dark:text-canvas">
+                              <span className="font-medium text-navy dark:text-canvas truncate">
                                 {lec.lectureNumber}. {lec.title}
                               </span>
                             </div>
 
-                            <span className="text-slate-400 shrink-0">{lec.duration}</span>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <span className="text-slate-400">{lec.duration}</span>
+                              {lec.videoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openLectureVideo(lec)}
+                                  className="rounded-lg bg-teal px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-dark cursor-pointer"
+                                >
+                                  Watch
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -532,6 +607,29 @@ export function SubjectDetailPage() {
         )}
       </div>
       {activeMaterial && <PdfStudyViewer key={`${activeMaterial.id}-${activeMaterial.url}`} materialId={activeMaterial.id} title={activeMaterial.title} fileUrl={activeMaterial.url} onClose={()=>{setActiveMaterial(null);void refreshMaterialProgress()}} />}
+      {activeLectureVideo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setActiveLectureVideo(null)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl bg-white dark:bg-navy p-4 space-y-3 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-navy dark:text-canvas truncate">{activeLectureVideo.title}</h3>
+              <button
+                type="button"
+                onClick={() => setActiveLectureVideo(null)}
+                className="rounded-lg p-1 text-slate-400 hover:text-navy dark:hover:text-canvas cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <video controls autoPlay src={activeLectureVideo.url} className="aspect-video w-full rounded-xl bg-black" />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

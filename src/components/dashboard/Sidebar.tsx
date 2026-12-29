@@ -18,6 +18,7 @@ import {
   History,
   FolderPlus,
   BookMarked,
+  Radio,
   type LucideIcon,
 } from 'lucide-react'
 import { useDashboard } from '../../context/DashboardContext'
@@ -70,6 +71,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     {
       title: 'Courses & Delivery',
       items: [
+        { name: 'Go Live', path: '/go-live', icon: Radio, hint: 'Start live class now', badge: 'Live' },
+        { name: 'Record a Lecture', path: '/record-lecture', icon: Video, hint: 'Record & post to course' },
         { name: 'Students Enrolled', path: '/students', icon: Users, hint: 'View enrolled roster' },
         { name: 'Courses Offered', path: '/courses', icon: BookOpen, hint: 'Add or remove courses' },
         { name: 'History', path: '/online-class', icon: History, hint: 'Past & live classes' },
