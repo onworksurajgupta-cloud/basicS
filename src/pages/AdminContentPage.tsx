@@ -179,7 +179,8 @@ export function AdminContentPage() {
     event.preventDefault(); setBusy(true); setMessage('')
     let filePath = materialForm.download_url || null
     if (selectedPdf) {
-      if (selectedPdf.type !== 'application/pdf' || selectedPdf.size > 50 * 1024 * 1024) {
+      const isPdf = selectedPdf.type === 'application/pdf' || selectedPdf.name.toLowerCase().endsWith('.pdf')
+      if (!isPdf || selectedPdf.size > 50 * 1024 * 1024) {
         setBusy(false); setMessage('Choose a PDF file smaller than 50 MB.'); return
       }
       const safeName = selectedPdf.name.replace(/[^a-zA-Z0-9._-]/g, '-')

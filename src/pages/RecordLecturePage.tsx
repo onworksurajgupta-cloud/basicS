@@ -8,10 +8,13 @@ import {
   CheckCircle2,
   RotateCcw,
   Plus,
+  Link2,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { supabase } from '../services/supabaseClient'
 import { BUTTON_STYLES } from '../theme/tokens'
+
+const VIDEO_OR_AUDIO_EXT_RE = /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|ogv|mp3|m4a|wav|ogg|aac)$/i
 
 function formatTimer(totalSeconds: number): string {
   const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
@@ -19,14 +22,35 @@ function formatTimer(totalSeconds: number): string {
   return `${m}:${s}`
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function getFileExtension(blob: Blob): string {
+  if (blob instanceof File && blob.name.includes('.')) {
+    const ext = blob.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (ext) return ext
+  }
+  const cleanMime = blob.type.split(';')[0].trim().toLowerCase()
+  if (cleanMime === 'video/mp4' || cleanMime === 'audio/mp4') return 'mp4'
+  if (cleanMime === 'video/quicktime') return 'mov'
+  if (cleanMime === 'video/x-matroska') return 'mkv'
+  if (cleanMime === 'audio/mpeg') return 'mp3'
+  if (cleanMime === 'audio/wav') return 'wav'
+  return 'webm'
+}
+
 export function RecordLecturePage() {
   const { isAuthenticated, role, authLoading, catalogCourses, refreshCatalog } = useDashboard()
 
-  const [sourceMode, setSourceMode] = useState<'camera' | 'screen'>('camera')
+  const [activeSource, setActiveSource] = useState<'camera' | 'screen'>('camera')
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [externalVideoUrl, setExternalVideoUrl] = useState('')
+  const [showLinkInput, setShowLinkInput] = useState(false)
 
   const [selectedCourseId, setSelectedCourseId] = useState('')
   const [lectureTitle, setLectureTitle] = useState('')
@@ -75,17 +99,25 @@ export function RecordLecturePage() {
     )
   }
 
-  const startRecording = async () => {
+  const startRecording = async (mode: 'camera' | 'screen') => {
     setErrorMsg('')
     setPostedCourse(null)
+    setActiveSource(mode)
+    setExternalVideoUrl('')
+    setShowLinkInput(false)
+
     if (!navigator.mediaDevices) {
-      setErrorMsg('Camera/screen recording is not supported in this browser. You can upload a video file below instead.')
+      setErrorMsg('Camera or screen recording is not supported in this browser. Upload a video file or paste a video link instead.')
       return
     }
 
     try {
       let stream: MediaStream
-      if (sourceMode === 'screen') {
+      if (mode === 'screen') {
+        if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+          setErrorMsg('Screen sharing is not supported in this browser/device. Use Camera recording or Upload Video File.')
+          return
+        }
         const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
         try {
           const micStream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -124,6 +156,16 @@ export function RecordLecturePage() {
         stopStream()
       }
 
+      // Stop cleanly if the user clicks browser's native "Stop sharing" bar
+      const primaryVideoTrack = stream.getVideoTracks()[0]
+      if (primaryVideoTrack) {
+        primaryVideoTrack.onended = () => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop()
+          }
+        }
+      }
+
       mediaRecorderRef.current = recorder
       setRecordedBlob(null)
       setSeconds(0)
@@ -132,7 +174,13 @@ export function RecordLecturePage() {
     } catch (err) {
       stopStream()
       setRecording(false)
-      setErrorMsg(err instanceof Error ? err.message : 'Could not start recording. Check camera/microphone permissions.')
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : mode === 'screen'
+            ? 'Screen sharing was cancelled or blocked by browser permissions.'
+            : 'Could not start recording. Check camera/microphone permissions.',
+      )
     }
   }
 
@@ -147,25 +195,37 @@ export function RecordLecturePage() {
 
   const handleFilePick = (file: File | null) => {
     if (!file) return
-    if (!file.type.startsWith('video/') && !file.type.startsWith('audio/')) {
-      setErrorMsg('Please choose a video or audio file (.webm, .mp4, .mov).')
+    const looksLikeMedia =
+      file.type.startsWith('video/')
+      || file.type.startsWith('audio/')
+      || VIDEO_OR_AUDIO_EXT_RE.test(file.name)
+
+    if (!looksLikeMedia) {
+      setErrorMsg('Please choose a video or audio file (.mp4, .mov, .webm, .mkv, .mp3).')
       return
     }
-    if (file.size > 200 * 1024 * 1024) {
-      setErrorMsg('Video file must be smaller than 200 MB.')
+    if (file.size > 500 * 1024 * 1024) {
+      setErrorMsg('Video file must be under 500 MB (or paste a YouTube / Google Drive link instead).')
       return
     }
+
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setErrorMsg('')
     setPostedCourse(null)
+    setExternalVideoUrl('')
     setRecordedBlob(file)
     setPreviewUrl(URL.createObjectURL(file))
+    if (!lectureTitle.trim()) {
+      setLectureTitle(file.name.replace(/\.[^.]+$/, ''))
+    }
   }
 
   const resetRecording = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setRecordedBlob(null)
     setPreviewUrl(null)
+    setExternalVideoUrl('')
+    setShowLinkInput(false)
     setSeconds(0)
     setLectureTitle('')
     setSelectedCourseId('')
@@ -179,8 +239,9 @@ export function RecordLecturePage() {
       setErrorMsg('Connect Supabase before posting a recorded lecture.')
       return
     }
-    if (!recordedBlob) {
-      setErrorMsg('Record a lecture or choose a video file first.')
+    const cleanExternalUrl = externalVideoUrl.trim()
+    if (!recordedBlob && !cleanExternalUrl) {
+      setErrorMsg('Record a lecture, upload a video file, or paste a video link first.')
       return
     }
     if (!selectedCourseId || !lectureTitle.trim()) {
@@ -197,16 +258,37 @@ export function RecordLecturePage() {
     setUploading(true)
     setErrorMsg('')
 
-    const ext = recordedBlob.type.includes('mp4') ? 'mp4' : 'webm'
-    const filePath = `${course.id}/${crypto.randomUUID()}.${ext}`
-    const { error: uploadErr } = await supabase.storage
-      .from('recorded-lectures')
-      .upload(filePath, recordedBlob, { contentType: recordedBlob.type || 'video/webm' })
+    let storedVideoValue = cleanExternalUrl
+    let uploadedPath: string | null = null
 
-    if (uploadErr) {
-      setUploading(false)
-      setErrorMsg(uploadErr.message)
-      return
+    if (!storedVideoValue && recordedBlob) {
+      const ext = getFileExtension(recordedBlob)
+      // Strip ";codecs=..." parameters so Supabase Storage accepts the MIME type cleanly
+      const cleanContentType = (recordedBlob.type || `video/${ext === 'mp4' ? 'mp4' : 'webm'}`).split(';')[0].trim()
+      const filePath = `${course.id}/${crypto.randomUUID()}.${ext}`
+
+      const { error: uploadErr } = await supabase.storage
+        .from('recorded-lectures')
+        .upload(filePath, recordedBlob, { contentType: cleanContentType, upsert: false })
+
+      if (uploadErr) {
+        setUploading(false)
+        const msg = uploadErr.message || 'Upload failed.'
+        if (msg.toLowerCase().includes('bucket') && msg.toLowerCase().includes('not found')) {
+          setErrorMsg(
+            'Upload blocked: the "recorded-lectures" storage bucket does not exist yet. Run supabase/migrations/20261213_live_and_recordings.sql in Supabase SQL Editor, or switch to Paste Video Link below.',
+          )
+        } else if (msg.toLowerCase().includes('exceeded') || msg.toLowerCase().includes('too large') || msg.includes('413')) {
+          setErrorMsg(
+            `Upload failed (${formatFileSize(recordedBlob.size)}): Supabase Free plan limits uploads to 50 MB per file. Compress the video or switch to Paste Video Link (YouTube / Google Drive).`,
+          )
+        } else {
+          setErrorMsg(`Upload failed: ${msg}`)
+        }
+        return
+      }
+      uploadedPath = filePath
+      storedVideoValue = filePath
     }
 
     // Ensure a unit exists for this course (reuse first unit or create "Recorded Lectures")
@@ -214,12 +296,19 @@ export function RecordLecturePage() {
     let nextNumber = (course.units[0]?.lectures.length || 0) + 1
 
     if (!unitId) {
-      const { data: existingUnits } = await supabase
+      const { data: existingUnits, error: unitQueryErr } = await supabase
         .from('units')
         .select('id')
         .eq('course_id', course.id)
         .order('sort_order', { ascending: true })
         .limit(1)
+
+      if (unitQueryErr) {
+        if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
+        setUploading(false)
+        setErrorMsg(unitQueryErr.message)
+        return
+      }
 
       if (existingUnits && existingUnits.length > 0) {
         unitId = existingUnits[0].id as string
@@ -234,7 +323,7 @@ export function RecordLecturePage() {
           sort_order: 1,
         })
         if (unitErr) {
-          await supabase.storage.from('recorded-lectures').remove([filePath])
+          if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
           setUploading(false)
           setErrorMsg(unitErr.message)
           return
@@ -252,13 +341,13 @@ export function RecordLecturePage() {
       lecture_number: nextNumber,
       title: lectureTitle.trim(),
       duration: durationText,
-      video_url: filePath,
+      video_url: storedVideoValue,
       notes_available: false,
       sort_order: nextNumber,
     })
 
     if (lecErr) {
-      await supabase.storage.from('recorded-lectures').remove([filePath])
+      if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
       setUploading(false)
       setErrorMsg(lecErr.message)
       return
@@ -269,21 +358,25 @@ export function RecordLecturePage() {
     setPostedCourse({ id: course.id, code: course.code, name: course.name })
     setLectureTitle('')
     setSelectedCourseId('')
+    setExternalVideoUrl('')
+    setShowLinkInput(false)
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setRecordedBlob(null)
     setPreviewUrl(null)
     setSeconds(0)
   }
 
+  const readyToPost = Boolean(recordedBlob || (showLinkInput && externalVideoUrl.trim()))
+
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
       <header className="border-b border-slate-200 pb-4 dark:border-navy-light/40">
         <p className="text-xs font-bold uppercase tracking-widest text-gold">Courses &amp; Delivery</p>
         <h1 className="mt-1 text-2xl font-bold text-navy dark:text-canvas sm:text-3xl">
-          Record a Lecture
+          Record or Upload Lecture
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Step 1: Record your camera or screen (or upload a video). Step 2: Choose which course to post it in.
+          Step 1: Record camera, share screen, or upload video. Step 2: Choose which course to post it in.
         </p>
       </header>
 
@@ -310,62 +403,79 @@ export function RecordLecturePage() {
         </div>
       )}
 
-      {/* STEP 1: RECORD OR UPLOAD VIDEO */}
-      {!recordedBlob && (
+      {/* STEP 1: RECORD, SHARE SCREEN, UPLOAD FILE, OR PASTE LINK */}
+      {!readyToPost && (
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-navy-light dark:bg-navy-card">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-navy dark:text-canvas">Step 1: Record Lecture</h2>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-navy-light dark:bg-navy">
-              <button
-                type="button"
-                disabled={recording}
-                onClick={() => setSourceMode('camera')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                  sourceMode === 'camera' ? 'bg-teal text-white' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Video className="h-3.5 w-3.5" /> Camera + Mic
-              </button>
-              <button
-                type="button"
-                disabled={recording}
-                onClick={() => setSourceMode('screen')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                  sourceMode === 'screen' ? 'bg-teal text-white' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Monitor className="h-3.5 w-3.5" /> Screen + Mic
-              </button>
-            </div>
-          </div>
+          <h2 className="text-sm font-bold text-navy dark:text-canvas">
+            Step 1: Record Camera, Share Screen, or Upload Video
+          </h2>
 
           <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-navy-dark flex items-center justify-center">
             <video ref={liveVideoRef} muted playsInline className="h-full w-full object-contain" />
             {!recording && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4 text-slate-300">
-                <Video className="h-10 w-10 text-teal mb-2" />
-                <p className="text-sm font-semibold">Ready to record ({sourceMode === 'camera' ? 'Camera + Mic' : 'Screen + Mic'})</p>
-                <p className="text-xs text-slate-400 mt-1">Click Start Recording below when ready.</p>
+                {activeSource === 'screen' ? (
+                  <Monitor className="h-10 w-10 text-teal mb-2" />
+                ) : (
+                  <Video className="h-10 w-10 text-teal mb-2" />
+                )}
+                <p className="text-sm font-semibold">Choose Camera, Share Screen, or Upload Video below</p>
+                <p className="text-xs text-slate-400 mt-1">After recording or picking a video, choose which course to post it in.</p>
               </div>
             )}
             {recording && (
               <div className="absolute top-3 left-3 inline-flex items-center gap-2 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white shadow">
                 <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                REC {formatTimer(seconds)}
+                REC {activeSource === 'screen' ? 'SCREEN' : 'CAM'} · {formatTimer(seconds)}
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {!recording ? (
-              <button
-                type="button"
-                onClick={() => void startRecording()}
-                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-rose-700 cursor-pointer"
-              >
-                <Video className="h-4 w-4" />
-                <span>Start Recording</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void startRecording('camera')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-700 cursor-pointer"
+                >
+                  <Video className="h-4 w-4" />
+                  <span>Record Camera</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void startRecording('screen')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-dark cursor-pointer"
+                >
+                  <Monitor className="h-4 w-4" />
+                  <span>Share Screen &amp; Record</span>
+                </button>
+
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-navy hover:border-teal dark:border-navy-light dark:text-canvas cursor-pointer">
+                  <Upload className="h-4 w-4 text-teal" />
+                  <span>Upload Video File</span>
+                  <input
+                    type="file"
+                    accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.m4a,.wav"
+                    onChange={e => {
+                      const file = e.target.files?.[0] || null
+                      e.target.value = ''
+                      handleFilePick(file)
+                    }}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setShowLinkInput(v => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:border-teal dark:border-navy-light dark:text-slate-300 cursor-pointer"
+                >
+                  <Link2 className="h-4 w-4 text-teal" />
+                  <span>Paste Video Link</span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -376,44 +486,61 @@ export function RecordLecturePage() {
                 <span>Stop Recording ({formatTimer(seconds)})</span>
               </button>
             )}
-
-            <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-navy hover:border-teal dark:border-navy-light dark:text-canvas cursor-pointer">
-              <Upload className="h-3.5 w-3.5 text-teal" />
-              <span>Or Upload Video File</span>
-              <input
-                type="file"
-                accept="video/*,audio/*"
-                disabled={recording}
-                onChange={e => handleFilePick(e.target.files?.[0] || null)}
-                className="hidden"
-              />
-            </label>
           </div>
+
+          {showLinkInput && !recording && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 dark:border-navy-light dark:bg-navy">
+              <label className="block text-xs font-bold text-navy dark:text-canvas">
+                External Video URL (YouTube, Google Drive, Loom, or direct MP4 link)
+                <input
+                  type="url"
+                  placeholder="https://youtube.com/... or https://drive.google.com/..."
+                  value={externalVideoUrl}
+                  onChange={e => setExternalVideoUrl(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy-card dark:text-canvas"
+                />
+              </label>
+            </div>
+          )}
         </section>
       )}
 
-      {/* STEP 2: AFTER RECORDING, ASK WHERE TO POST (WHICH COURSE) */}
-      {recordedBlob && previewUrl && (
+      {/* STEP 2: AFTER RECORDING / PICKING FILE / ENTERING LINK, ASK WHERE TO POST */}
+      {readyToPost && (
         <form onSubmit={(e) => void handlePostLecture(e)} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-navy-light dark:bg-navy-card">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-navy dark:text-canvas">
-              Step 2: Where should this lecture be posted?
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-navy dark:text-canvas">
+                Step 2: Where should this lecture be posted?
+              </h2>
+              {recordedBlob && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  File size: {formatFileSize(recordedBlob.size)}
+                  {recordedBlob.size > 50 * 1024 * 1024 && (
+                    <span className="ml-2 text-amber-600 font-semibold">
+                      (Over 50 MB: Supabase Free tier caps uploads at 50 MB — use Paste Video Link if upload is rejected)
+                    </span>
+                  )}
+                </p>
+              )}
+            </div>
             <button
               type="button"
               onClick={resetRecording}
               className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-navy cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Re-record
+              <RotateCcw className="h-3.5 w-3.5" /> Start Over
             </button>
           </div>
 
-          <video controls src={previewUrl} className="aspect-video w-full rounded-xl bg-black" />
+          {previewUrl && (
+            <video controls src={previewUrl} className="aspect-video w-full rounded-xl bg-black" />
+          )}
 
           {catalogCourses.length === 0 ? (
             <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50 p-4 text-center space-y-2">
               <p className="text-xs font-semibold text-amber-900">
-                No courses exist yet. Create a course first, then post this recording into it.
+                No courses exist yet. Create a course first, then post this lecture into it.
               </p>
               <Link to="/admin?tab=courses" className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs gap-1.5`}>
                 <Plus className="h-3.5 w-3.5" /> Add a Course
@@ -450,12 +577,23 @@ export function RecordLecturePage() {
                 />
               </label>
 
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Or Paste External Video Link instead of uploading file (optional)
+                <input
+                  type="url"
+                  placeholder="https://youtube.com/... or https://drive.google.com/..."
+                  value={externalVideoUrl}
+                  onChange={e => setExternalVideoUrl(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
+                />
+              </label>
+
               <button
                 type="submit"
                 disabled={uploading}
                 className={`${BUTTON_STYLES.primary} px-5 py-2.5 text-xs font-bold disabled:opacity-50`}
               >
-                {uploading ? 'Uploading & Posting…' : 'Post Recording to Course'}
+                {uploading ? 'Uploading & Posting…' : externalVideoUrl.trim() ? 'Post Video Link to Course' : 'Upload & Post to Course'}
               </button>
             </div>
           )}

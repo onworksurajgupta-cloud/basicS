@@ -26,22 +26,38 @@ ALTER TABLE public.lectures
   ADD COLUMN IF NOT EXISTS course_id TEXT REFERENCES public.courses(id) ON DELETE CASCADE,
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
 
+DROP POLICY IF EXISTS "Admins can manage units" ON public.units;
+CREATE POLICY "Admins can manage units"
+  ON public.units
+  FOR ALL TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "Admins can manage lectures" ON public.lectures;
+CREATE POLICY "Admins can manage lectures"
+  ON public.lectures
+  FOR ALL TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.units TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lectures TO authenticated;
 
 -- 3. PRIVATE STORAGE BUCKET FOR RECORDED LECTURES
+-- Leave allowed_mime_types & file_size_limit NULL so MediaRecorder blobs
+-- (with codecs), .mov/.mkv/.mp4/.webm files, and plan limits work cleanly.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'recorded-lectures',
   'recorded-lectures',
   FALSE,
-  209715200,
-  ARRAY['video/webm', 'video/mp4', 'video/quicktime', 'audio/webm', 'audio/mp4']::text[]
+  NULL,
+  NULL
 )
 ON CONFLICT (id) DO UPDATE
   SET public = FALSE,
-      file_size_limit = EXCLUDED.file_size_limit,
-      allowed_mime_types = EXCLUDED.allowed_mime_types;
+      file_size_limit = NULL,
+      allowed_mime_types = NULL;
 
 DROP POLICY IF EXISTS "Admins manage basicS recorded lectures" ON storage.objects;
 CREATE POLICY "Admins manage basicS recorded lectures"
