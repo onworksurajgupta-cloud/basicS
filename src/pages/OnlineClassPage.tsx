@@ -1,19 +1,49 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Clock, ExternalLink, Video } from 'lucide-react'
+import { Calendar, Clock, ExternalLink, Video, CheckCircle2 } from 'lucide-react'
 import { BUTTON_STYLES } from '../theme/tokens'
-import { supabase } from '../services/supabaseClient'
+import { supabase, recordClassActivity } from '../services/supabaseClient'
 import { useDashboard } from '../context/DashboardContext'
 
-type ClassRow = { id: string; title: string; subject: string; subject_code: string; instructor: string; class_date: string; class_time: string; status: 'Live Now' | 'Scheduled' | 'Completed'; google_meet_url: string | null; description: string | null }
+type ClassRow = {
+  id: string
+  title: string
+  subject: string
+  subject_code: string
+  instructor: string
+  class_date: string
+  class_time: string
+  status: 'Live Now' | 'Scheduled' | 'Completed'
+  google_meet_url: string | null
+  description: string | null
+}
 type RecordingRow = { id: string; title: string; duration: string | null; video_url: string | null }
 
 export function OnlineClassPage() {
-  const { role } = useDashboard()
+  const { role, user, isAuthenticated, isAdminAccount } = useDashboard()
   const isAdminView = role === 'admin'
   const [classes, setClasses] = useState<ClassRow[]>([])
   const [recordings, setRecordings] = useState<RecordingRow[]>([])
+  const [attendedIds, setAttendedIds] = useState<Set<string>>(new Set())
+  const [watchedIds, setWatchedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
+
+  const loadActivity = useCallback(async () => {
+    if (!supabase || !isAuthenticated) return
+    const { data, error } = await supabase
+      .from('class_activity')
+      .select('activity_type, target_id, attended')
+      .eq('student_id', user.id)
+    if (error || !data) return
+    const live = new Set<string>()
+    const rec = new Set<string>()
+    for (const row of data as { activity_type: string; target_id: string; attended: boolean }[]) {
+      if (row.activity_type === 'live_class' && row.attended) live.add(row.target_id)
+      if (row.activity_type === 'recording' && row.attended) rec.add(row.target_id)
+    }
+    setAttendedIds(live)
+    setWatchedIds(rec)
+  }, [isAuthenticated, user.id])
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return }
@@ -26,10 +56,37 @@ export function OnlineClassPage() {
       if (!active) return
       setClasses((classResult.data || []) as ClassRow[])
       setRecordings((recordingResult.data || []) as RecordingRow[])
+      await loadActivity()
       setLoading(false)
     })()
     return () => { active = false }
-  }, [])
+  }, [loadActivity])
+
+  const markAttended = async (cls: ClassRow) => {
+    if (!isAuthenticated || isAdminAccount) return
+    setAttendedIds(prev => new Set(prev).add(cls.id))
+    await recordClassActivity({
+      studentId: user.id,
+      activityType: 'live_class',
+      targetId: cls.id,
+      targetTitle: cls.title,
+      attended: true,
+      progressPercent: 100,
+    })
+  }
+
+  const markWatched = async (rec: RecordingRow) => {
+    if (!isAuthenticated || isAdminAccount) return
+    setWatchedIds(prev => new Set(prev).add(rec.id))
+    await recordClassActivity({
+      studentId: user.id,
+      activityType: 'recording',
+      targetId: rec.id,
+      targetTitle: rec.title,
+      attended: true,
+      progressPercent: 100,
+    })
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-10 px-4 py-10 sm:px-6">
@@ -51,20 +108,115 @@ export function OnlineClassPage() {
 
       <section className="space-y-4">
         <h2 className="border-b border-slate-200 pb-2 text-base font-bold text-navy dark:border-navy-light/40 dark:text-canvas">Scheduled Live Sessions</h2>
-        {classes.length ? <div className="space-y-3">{classes.map(cls => <article key={cls.id} className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-navy-light/60 dark:bg-navy-card sm:flex-row sm:items-center">
-          <div className="max-w-2xl space-y-1">
-            <div className="flex items-center gap-2"><span className="text-xs font-semibold text-teal">{cls.subject_code}</span><span className="text-slate-400">•</span><span className="text-xs text-slate-500">{cls.subject}</span><span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-navy-light/40 dark:text-slate-300">{cls.status}</span></div>
-            <h3 className="text-base font-bold text-navy dark:text-canvas">{cls.title}</h3>
-            {cls.description && <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{cls.description}</p>}
-            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-500"><span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5 text-teal" />{cls.class_date}</span><span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-teal" />{cls.class_time}</span><span>Instructor: {cls.instructor}</span></div>
+        {classes.length ? (
+          <div className="space-y-3">
+            {classes.map(cls => {
+              const attended = attendedIds.has(cls.id)
+              return (
+                <article key={cls.id} className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-navy-light/60 dark:bg-navy-card sm:flex-row sm:items-center">
+                  <div className="max-w-2xl space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-teal">{cls.subject_code}</span>
+                      <span className="text-slate-400">•</span>
+                      <span className="text-xs text-slate-500">{cls.subject}</span>
+                      <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-navy-light/40 dark:text-slate-300">{cls.status}</span>
+                      {attended && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 text-[10px] font-bold text-teal">
+                          <CheckCircle2 className="h-3 w-3" /> Attended
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold text-navy dark:text-canvas">{cls.title}</h3>
+                    {cls.description && <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{cls.description}</p>}
+                    <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-500">
+                      <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5 text-teal" />{cls.class_date}</span>
+                      <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-teal" />{cls.class_time}</span>
+                      <span>Instructor: {cls.instructor}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    {cls.google_meet_url && (
+                      <a
+                        href={cls.google_meet_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => void markAttended(cls)}
+                        className={`${cls.status === 'Live Now' ? BUTTON_STYLES.primary : BUTTON_STYLES.secondary} inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-xs font-semibold`}
+                      >
+                        <Video className="h-4 w-4" />Join Google Meet<ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {isAuthenticated && !isAdminAccount && !attended && (
+                      <button
+                        type="button"
+                        onClick={() => void markAttended(cls)}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-teal hover:border-teal cursor-pointer"
+                      >
+                        Mark Attended
+                      </button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
           </div>
-          {cls.google_meet_url && <a href={cls.google_meet_url} target="_blank" rel="noopener noreferrer" className={`${cls.status === 'Live Now' ? BUTTON_STYLES.primary : BUTTON_STYLES.secondary} inline-flex items-center gap-1.5 self-start whitespace-nowrap px-4 py-2.5 text-xs font-semibold sm:self-auto`}><Video className="h-4 w-4" />Join Google Meet<ExternalLink className="h-3 w-3" /></a>}
-        </article>)}</div> : !loading && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-navy-light">No online classes scheduled yet.</p>}
+        ) : !loading && (
+          <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-navy-light">
+            No online classes scheduled yet.
+          </p>
+        )}
       </section>
 
       <section className="space-y-4">
         <h2 className="border-b border-slate-200 pb-2 text-base font-bold text-navy dark:border-navy-light/40 dark:text-canvas">Recorded Lectures</h2>
-        {recordings.length ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{recordings.map(recording => <article key={recording.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-navy-light/60 dark:bg-navy-card"><div><h3 className="text-sm font-bold text-navy dark:text-canvas">{recording.title}</h3><p className="mt-1 text-xs text-slate-500">{recording.duration || 'Recorded lecture'}</p></div>{recording.video_url && <a href={recording.video_url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-semibold text-teal hover:underline">Watch <ExternalLink className="inline h-3 w-3" /></a>}</article>)}</div> : !loading && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-navy-light">No recorded lectures yet.</p>}
+        {recordings.length ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {recordings.map(recording => {
+              const watched = watchedIds.has(recording.id)
+              return (
+                <article key={recording.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-navy-light/60 dark:bg-navy-card">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-navy dark:text-canvas">{recording.title}</h3>
+                      {watched && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal/15 px-2 py-0.5 text-[10px] font-bold text-teal">
+                          <CheckCircle2 className="h-3 w-3" /> Watched
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{recording.duration || 'Recorded lecture'}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {recording.video_url && (
+                      <a
+                        href={recording.video_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => void markWatched(recording)}
+                        className="text-xs font-semibold text-teal hover:underline"
+                      >
+                        Watch <ExternalLink className="inline h-3 w-3" />
+                      </a>
+                    )}
+                    {isAuthenticated && !isAdminAccount && !watched && (
+                      <button
+                        type="button"
+                        onClick={() => void markWatched(recording)}
+                        className="rounded border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-teal hover:text-teal cursor-pointer"
+                      >
+                        Mark Watched
+                      </button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        ) : !loading && (
+          <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-navy-light">
+            No recorded lectures yet.
+          </p>
+        )}
       </section>
     </div>
   )

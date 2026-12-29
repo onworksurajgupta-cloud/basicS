@@ -6,6 +6,7 @@ export interface UserProfile {
   email: string
   role: UserRole
   avatar: string
+  avatarUrl?: string
   title: string
   institution?: string
   studentId?: string
@@ -81,4 +82,42 @@ export interface EnrollmentItem {
   status: 'active' | 'completed' | 'dropped'
   progressPercentage: number
   enrolledAt: string
+}
+
+export interface NoteOutcomeEntry {
+  materialId: string
+  materialTitle: string
+  courseCode?: string
+  progressPercent: number
+  totalSeconds: number
+  openCount: number
+  learningOutcome: string | null
+  outcomeUpdatedAt: string | null
+}
+
+export interface UserPerformanceReport {
+  liveClassesAttended: number
+  liveClassesTotal: number
+  liveAttendancePercent: number
+  recordingsWatched: number
+  recordingsTotal: number
+  recordingsPercent: number
+  recordingsSeconds: number
+  notesOpened: number
+  notesTotal: number
+  notesReadPercent: number
+  notesReadingSeconds: number
+  outcomesWritten: number
+  outcomesTotal: number
+  noteDetails: NoteOutcomeEntry[]
+  testsTaken: number
+  lastTestTitle: string | null
+  lastTestScoreText: string | null
+  lastTestPercent: number | null
+  averageTestPercent: number | null
+  bestTestPercent: number | null
+  enrolledCoursesCount: number
+  averageCourseProgress: number
+  assignmentsSubmitted: number
+  assignmentsTotal: number
 }

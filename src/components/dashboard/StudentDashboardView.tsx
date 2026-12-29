@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { type Subject } from '../../data/curriculum'
 import { useDashboard } from '../../context/DashboardContext'
+import { UserAvatar } from '../UserAvatar'
+import { UserPerformanceStrip } from '../UserPerformanceStrip'
 
 export function StudentDashboardView() {
   const {
@@ -79,44 +81,53 @@ export function StudentDashboardView() {
 
   return (
     <div className="space-y-8">
-      {/* Calm & Clean Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200/60 dark:border-navy-light/40">
-        <div>
-          <span className="text-xs font-semibold text-teal tracking-wide uppercase">
-            Student Dashboard
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-navy dark:text-canvas tracking-tight mt-1">
-            Welcome back, {user.name}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {user.studentId && (
-              <>
-                Roll No: <span className="font-mono font-semibold">{user.studentId}</span> &bull;{' '}
-              </>
-            )}
-            {enrolledEntries.length > 0
-              ? `Enrolled in ${enrolledEntries.length} course${enrolledEntries.length === 1 ? '' : 's'}.`
-              : 'Your student account is active. Enroll in a course to begin.'}
-          </p>
+      {/* Calm & Clean Header with Profile Picture & Clickable Report Strip */}
+      <div className="space-y-4 pb-6 border-b border-slate-200/60 dark:border-navy-light/40">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <UserAvatar
+              name={user.name}
+              avatar={user.avatar}
+              avatarUrl={user.avatarUrl}
+              size="lg"
+            />
+            <div>
+              <span className="text-xs font-semibold text-teal tracking-wide uppercase">
+                Student Dashboard
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-navy dark:text-canvas tracking-tight mt-0.5">
+                {user.name}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                {user.email}
+                {user.studentId ? (
+                  <>
+                    {' '}&bull; Roll No: <span className="font-mono font-semibold">{user.studentId}</span>
+                  </>
+                ) : null}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Link
+              to="/settings"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-navy-light bg-white dark:bg-navy text-navy dark:text-canvas hover:border-teal font-semibold text-xs transition-colors"
+            >
+              <span>Profile &amp; Photo</span>
+            </Link>
+            <Link
+              to="/calendar"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal/10 hover:bg-teal text-teal hover:text-white font-semibold text-xs transition-colors"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>Open Calendar</span>
+            </Link>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isAuthenticated && (
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal text-white hover:bg-teal-dark font-semibold text-xs transition-colors"
-            >
-              <span>Sign In / Sign Up</span>
-            </Link>
-          )}
-          <Link
-            to="/calendar"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal/10 hover:bg-teal text-teal hover:text-white font-semibold text-xs transition-colors"
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Open Calendar Arena</span>
-          </Link>
-        </div>
+        {/* Clickable Performance Summary Strip right below Name & Profile */}
+        <UserPerformanceStrip studentId={user.id} />
       </div>
 
       {/* 3 Simple, Spacious Metric Cards */}

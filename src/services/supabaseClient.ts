@@ -104,10 +104,14 @@ interface ProfileRow {
   email: string
   role: 'admin' | 'student'
   avatar: string | null
+  avatar_url?: string | null
   title: string | null
   student_id: string | null
   institution: string | null
 }
+
+const PROFILE_COLUMNS_FULL = 'id, name, email, role, avatar, avatar_url, title, student_id, institution'
+const PROFILE_COLUMNS_BASE = 'id, name, email, role, avatar, title, student_id, institution'
 
 function buildInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -123,6 +127,7 @@ function mapProfileRow(row: ProfileRow): UserProfile {
     email: row.email,
     role: row.role === 'admin' ? 'admin' : 'student',
     avatar: row.avatar || buildInitials(row.name),
+    avatarUrl: row.avatar_url || undefined,
     title: row.role === 'admin'
       ? (row.title && row.title !== 'Engineering Student' ? row.title : 'Teacher / Admin')
       : row.title === 'Engineering Student' || !row.title ? 'Student' : row.title,
@@ -143,11 +148,21 @@ export async function fetchOrProvisionStudentProfile(authUser: User): Promise<{
     return { profile: null, error: 'Supabase is not configured.' }
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, name, email, role, avatar, title, student_id, institution')
+    .select(PROFILE_COLUMNS_FULL)
     .eq('id', authUser.id)
     .maybeSingle()
+
+  if (error && error.message.includes('avatar_url')) {
+    const fallbackRes = await supabase
+      .from('profiles')
+      .select(PROFILE_COLUMNS_BASE)
+      .eq('id', authUser.id)
+      .maybeSingle()
+    data = fallbackRes.data as typeof data
+    error = fallbackRes.error
+  }
 
   if (error) {
     return { profile: null, error: error.message }
@@ -163,6 +178,10 @@ export async function fetchOrProvisionStudentProfile(authUser: User): Promise<{
     (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()) ||
     (typeof authUser.user_metadata?.name === 'string' && authUser.user_metadata.name.trim()) ||
     (authUser.email ? authUser.email.split('@')[0] : 'Student')
+  const metaAvatarUrl =
+    (typeof authUser.user_metadata?.avatar_url === 'string' && authUser.user_metadata.avatar_url.trim()) ||
+    (typeof authUser.user_metadata?.picture === 'string' && authUser.user_metadata.picture.trim()) ||
+    null
 
   const fallbackRow = {
     id: authUser.id,
@@ -170,21 +189,33 @@ export async function fetchOrProvisionStudentProfile(authUser: User): Promise<{
     email: authUser.email || '',
     role: 'student' as const,
     avatar: buildInitials(metaName),
+    avatar_url: metaAvatarUrl,
     title: 'Student',
     student_id: `ST-${new Date().getFullYear()}-${authUser.id.replace(/-/g, '').slice(0, 4).toUpperCase()}`,
   }
 
-  const { data: inserted, error: insertError } = await supabase
+  let { data: inserted, error: insertError } = await supabase
     .from('profiles')
     .insert(fallbackRow)
-    .select('id, name, email, role, avatar, title, student_id, institution')
+    .select(PROFILE_COLUMNS_FULL)
     .single()
+
+  if (insertError && insertError.message.includes('avatar_url')) {
+    const { avatar_url: _omit, ...baseFallback } = fallbackRow
+    const baseInsert = await supabase
+      .from('profiles')
+      .insert(baseFallback)
+      .select(PROFILE_COLUMNS_BASE)
+      .single()
+    inserted = baseInsert.data as typeof inserted
+    insertError = baseInsert.error
+  }
 
   if (insertError) {
     if (insertError.code === '23505') {
       const { data: existing, error: retryError } = await supabase
         .from('profiles')
-        .select('id, name, email, role, avatar, title, student_id, institution')
+        .select(PROFILE_COLUMNS_BASE)
         .eq('id', authUser.id)
         .maybeSingle()
 
@@ -325,9 +356,33 @@ export async function signOutUser(): Promise<{ error?: string }> {
   return error ? { error: error.message } : {}
 }
 
+export async function uploadAvatarPhoto(
+  userId: string,
+  file: File
+): Promise<{ publicUrl?: string; error?: string }> {
+  if (!supabase) {
+    return { error: 'Supabase is not configured.' }
+  }
+  if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
+    return { error: 'Choose an image file smaller than 5 MB.' }
+  }
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png'
+  const path = `${userId}/avatar-${Date.now()}.${ext}`
+  const { error: uploadError } = await supabase.storage
+    .from('avatars')
+    .upload(path, file, { contentType: file.type, upsert: true })
+
+  if (uploadError) {
+    return { error: uploadError.message }
+  }
+
+  const { data } = supabase.storage.from('avatars').getPublicUrl(path)
+  return { publicUrl: data.publicUrl }
+}
+
 export async function updateOwnProfile(
   userId: string,
-  profile: { name: string; institution: string }
+  profile: { name: string; institution: string; avatarUrl?: string | null }
 ): Promise<{ profile: UserProfile | null; error?: string }> {
   if (!supabase) {
     return { profile: null, error: 'Supabase is not configured.' }
@@ -338,22 +393,79 @@ export async function updateOwnProfile(
     return { profile: null, error: 'Display name cannot be empty.' }
   }
 
-  const { data, error } = await supabase
+  const payload: Record<string, string | null> = {
+    name: cleanName,
+    avatar: buildInitials(cleanName),
+    institution: profile.institution.trim() || null,
+  }
+  if (profile.avatarUrl !== undefined) {
+    payload.avatar_url = profile.avatarUrl
+  }
+
+  let { data, error } = await supabase
     .from('profiles')
-    .update({
-      name: cleanName,
-      avatar: buildInitials(cleanName),
-      institution: profile.institution.trim() || null,
-    })
+    .update(payload)
     .eq('id', userId)
-    .select('id, name, email, role, avatar, title, student_id, institution')
+    .select(PROFILE_COLUMNS_FULL)
     .single()
+
+  if (error && error.message.includes('avatar_url')) {
+    const { avatar_url: _omit, ...basePayload } = payload
+    const fallbackRes = await supabase
+      .from('profiles')
+      .update(basePayload)
+      .eq('id', userId)
+      .select(PROFILE_COLUMNS_BASE)
+      .single()
+    data = fallbackRes.data as typeof data
+    error = fallbackRes.error
+  }
 
   if (error) {
     return { profile: null, error: error.message }
   }
 
   return { profile: mapProfileRow(data as ProfileRow) }
+}
+
+export async function saveMaterialLearningOutcome(
+  materialId: string,
+  learningOutcome: string
+): Promise<{ error?: string }> {
+  if (!supabase) {
+    return { error: 'Supabase is not configured.' }
+  }
+  const { error } = await supabase.rpc('save_material_learning_outcome', {
+    p_material_id: materialId,
+    p_learning_outcome: learningOutcome,
+  })
+  return error ? { error: error.message } : {}
+}
+
+export async function recordClassActivity(params: {
+  studentId: string
+  activityType: 'live_class' | 'recording'
+  targetId: string
+  targetTitle: string
+  attended?: boolean
+  progressPercent?: number
+}): Promise<{ error?: string }> {
+  if (!supabase) {
+    return { error: 'Supabase is not configured.' }
+  }
+  const { error } = await supabase.from('class_activity').upsert(
+    {
+      student_id: params.studentId,
+      activity_type: params.activityType,
+      target_id: params.targetId,
+      target_title: params.targetTitle,
+      attended: params.attended ?? true,
+      progress_percent: params.progressPercent ?? 100,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'student_id,activity_type,target_id' }
+  )
+  return error ? { error: error.message } : {}
 }
 
 // =====================================================================
@@ -372,6 +484,7 @@ interface CourseRow {
   instructor_role: string | null
   rating: number | string | null
   enrolled_students: string | null
+  created_at?: string | null
 }
 
 interface ModuleRow {
@@ -414,6 +527,7 @@ interface StudyMaterialRow {
   pages: number | null
   description: string | null
   download_url: string | null
+  created_at?: string | null
 }
 
 /**
@@ -501,6 +615,7 @@ export async function getCourseCatalog(): Promise<{
         pages: sm.pages ?? 0,
         description: sm.description || '',
         downloadUrl: sm.download_url || undefined,
+        createdAt: sm.created_at || undefined,
       }))
 
     return {
@@ -520,6 +635,7 @@ export async function getCourseCatalog(): Promise<{
       studyMaterials: courseMaterials,
       practiceWork: [],
       tests: [],
+      createdAt: c.created_at || undefined,
     }
   })
 

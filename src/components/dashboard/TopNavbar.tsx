@@ -15,6 +15,7 @@ import {
 import { useDashboard } from '../../context/DashboardContext'
 import { useTheme } from '../../context/ThemeContext'
 import { BUTTON_STYLES } from '../../theme/tokens'
+import { UserAvatar } from '../UserAvatar'
 
 interface TopNavbarProps {
   onToggleSidebar: () => void
@@ -191,9 +192,12 @@ export function TopNavbar({ onToggleSidebar, onToggleRightPanel }: TopNavbarProp
             onClick={() => setProfileOpen(!profileOpen)}
             className="flex items-center gap-2 p-1 pl-2 rounded-xl border border-slate-200 dark:border-navy-light hover:border-teal transition-all cursor-pointer"
           >
-            <div className="w-7 h-7 rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs">
-              {displayAvatar}
-            </div>
+            <UserAvatar
+              name={displayName}
+              avatar={displayAvatar}
+              avatarUrl={!isAuthenticated && supabaseConfigured ? undefined : user.avatarUrl}
+              size="xs"
+            />
             <div className="hidden md:flex flex-col text-left">
               <span className="text-xs font-bold text-navy dark:text-canvas leading-none">
                 {displayName}

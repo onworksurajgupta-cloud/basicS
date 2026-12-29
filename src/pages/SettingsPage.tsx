@@ -9,10 +9,13 @@ import {
   AlertCircle,
   Key,
   Layers,
+  Camera,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { useTheme } from '../context/ThemeContext'
-import { databaseStatus } from '../services/supabaseClient'
+import { databaseStatus, uploadAvatarPhoto } from '../services/supabaseClient'
+import { UserAvatar } from '../components/UserAvatar'
+import { UserPerformanceStrip } from '../components/UserPerformanceStrip'
 
 export function SettingsPage() {
   const { role, setRole, canSwitchRole, isAdminAccount, user, isAuthenticated, updateProfile } = useDashboard()
@@ -24,10 +27,36 @@ export function SettingsPage() {
   const [editedName, setEditedName] = useState<string | null>(null)
   const [editedEmail, setEditedEmail] = useState<string | null>(null)
   const [editedInstitution, setEditedInstitution] = useState<string | null>(null)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
   const profileName = editedName ?? user.name
   const profileEmail = editedEmail ?? user.email
   const profileInstitution = editedInstitution ?? user.institution ?? ''
+
+  const handlePhotoUpload = async (file: File | null) => {
+    if (!file || !isAuthenticated) return
+    setSaveError(null)
+    setSavedSuccess(false)
+    setUploadingPhoto(true)
+    const { publicUrl, error } = await uploadAvatarPhoto(user.id, file)
+    if (error || !publicUrl) {
+      setUploadingPhoto(false)
+      setSaveError(error || 'Could not upload profile picture.')
+      return
+    }
+    const res = await updateProfile({
+      name: profileName,
+      institution: profileInstitution,
+      avatarUrl: publicUrl,
+    })
+    setUploadingPhoto(false)
+    if (!res.ok) {
+      setSaveError(res.error || 'Photo uploaded, but could not save to profile.')
+      return
+    }
+    setSavedSuccess(true)
+    setTimeout(() => setSavedSuccess(false), 2500)
+  }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -88,16 +117,41 @@ export function SettingsPage() {
             </div>
 
             <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-2xl bg-teal/15 text-teal font-extrabold text-xl flex items-center justify-center border border-teal/30 shrink-0">
-                  {user.avatar}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <UserAvatar
+                    name={user.name}
+                    avatar={user.avatar}
+                    avatarUrl={user.avatarUrl}
+                    size="lg"
+                  />
+                  <div>
+                    <div className="text-sm font-bold text-navy dark:text-canvas">{user.name}</div>
+                    <div className="text-xs text-slate-400">{user.email}</div>
+                    <div className="text-[11px] text-teal mt-0.5">{user.title}</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-sm font-bold text-navy dark:text-canvas">{user.name}</div>
-                  <div className="text-xs text-slate-400">{user.email}</div>
-                  <div className="text-[11px] text-teal mt-0.5">{user.title}</div>
-                </div>
+
+                {isAuthenticated && (
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-navy-light bg-slate-50 dark:bg-navy-dark px-3 py-1.5 text-xs font-semibold text-navy dark:text-canvas hover:border-teal cursor-pointer">
+                    <Camera className="w-3.5 h-3.5 text-teal" />
+                    <span>{uploadingPhoto ? 'Uploading…' : 'Upload Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={uploadingPhoto}
+                      onChange={(e) => void handlePhotoUpload(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
+
+              {isAuthenticated && (
+                <div className="pt-1">
+                  <UserPerformanceStrip studentId={user.id} />
+                </div>
+              )}
 
               {saveError && (
                 <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center gap-2">

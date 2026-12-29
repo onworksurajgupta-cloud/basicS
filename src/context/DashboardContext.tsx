@@ -37,7 +37,7 @@ interface DashboardContextType {
   supabaseConfigured: boolean
   signOut: () => Promise<void>
   applyAuthenticatedProfile: (profile: UserProfile) => Promise<void>
-  updateProfile: (profile: { name: string; institution: string }) => Promise<{ ok: boolean; error?: string }>
+  updateProfile: (profile: { name: string; institution: string; avatarUrl?: string | null }) => Promise<{ ok: boolean; error?: string }>
   catalogCourses: Subject[]
   catalogSource: 'supabase' | 'empty'
   catalogLoading: boolean
@@ -273,7 +273,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setEnrollments([])
   }
 
-  const updateProfile = async (profile: { name: string; institution: string }): Promise<{ ok: boolean; error?: string }> => {
+  const updateProfile = async (profile: { name: string; institution: string; avatarUrl?: string | null }): Promise<{ ok: boolean; error?: string }> => {
     if (!authProfile) {
       return { ok: false, error: 'Sign in with Supabase to save profile updates.' }
     }

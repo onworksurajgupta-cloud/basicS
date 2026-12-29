@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
-import { ZoomIn, ZoomOut } from 'lucide-react'
+import { ZoomIn, ZoomOut, PenLine } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
-import { supabase } from '../services/supabaseClient'
+import { supabase, saveMaterialLearningOutcome } from '../services/supabaseClient'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
 
 type PdfStudyViewerProps = { materialId: string; title: string; fileUrl: string; onClose: () => void }
-type StoredProgress = { open_count: number; total_seconds: number; progress_percent: number }
+type StoredProgress = { open_count: number; total_seconds: number; progress_percent: number; learning_outcome?: string | null }
 
 function PdfPage({
   document,
@@ -83,13 +83,17 @@ const formatDuration = (seconds: number) => {
 }
 
 export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudyViewerProps) {
-  const { user, isAuthenticated } = useDashboard()
+  const { user, isAuthenticated, isAdminAccount } = useDashboard()
   const [pdfDocument, setPdfDocument] = useState<Awaited<ReturnType<typeof pdfjs.getDocument>['promise']> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [progress, setProgress] = useState<StoredProgress>({ open_count: 0, total_seconds: 0, progress_percent: 0 })
+  const [progress, setProgress] = useState<StoredProgress>({ open_count: 0, total_seconds: 0, progress_percent: 0, learning_outcome: null })
   const [sessionSeconds, setSessionSeconds] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [outcomeOpen, setOutcomeOpen] = useState(false)
+  const [outcomeDraft, setOutcomeDraft] = useState('')
+  const [outcomeSaving, setOutcomeSaving] = useState(false)
+  const [outcomeStatus, setOutcomeStatus] = useState('')
   const progressRef = useRef(0)
   const pendingSecondsRef = useRef(0)
   const hasCountedOpenRef = useRef(false)
@@ -118,10 +122,15 @@ export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudy
         if (signedError || !data?.signedUrl) { setError(signedError?.message || 'Could not open this PDF.'); setLoading(false); return }
         url = data.signedUrl
       }
-      const prior = await supabase.from('material_reading_progress').select('open_count,total_seconds,progress_percent').eq('student_id', user.id).eq('material_id', materialId).maybeSingle()
+      let prior = await supabase.from('material_reading_progress').select('open_count,total_seconds,progress_percent,learning_outcome').eq('student_id', user.id).eq('material_id', materialId).maybeSingle()
+      if (prior.error && prior.error.message.includes('learning_outcome')) {
+        const fallbackPrior = await supabase.from('material_reading_progress').select('open_count,total_seconds,progress_percent').eq('student_id', user.id).eq('material_id', materialId).maybeSingle()
+        prior = fallbackPrior as typeof prior
+      }
       if (!disposed && prior.data) {
         const saved = prior.data as StoredProgress
         setProgress(saved); progressRef.current = saved.progress_percent
+        setOutcomeDraft(saved.learning_outcome || '')
       }
       if (!hasCountedOpenRef.current) {
         hasCountedOpenRef.current = true
@@ -179,8 +188,21 @@ export function PdfStudyViewer({ materialId, title, fileUrl, onClose }: PdfStudy
     onClose()
   }
 
+  const saveOutcome = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!isAuthenticated || isAdminAccount) return
+    setOutcomeSaving(true); setOutcomeStatus('')
+    const { error: outcomeError } = await saveMaterialLearningOutcome(materialId, outcomeDraft)
+    setOutcomeSaving(false)
+    if (outcomeError) { setOutcomeStatus(outcomeError); return }
+    setProgress(current => ({ ...current, learning_outcome: outcomeDraft.trim() || null }))
+    setOutcomeStatus('Saved!')
+    setTimeout(() => setOutcomeStatus(''), 2000)
+  }
+
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 sm:p-5" onClick={()=>void close()}><section role="dialog" aria-modal="true" aria-label={`PDF viewer: ${title}`} className="relative flex h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-slate-100" onClick={event=>event.stopPropagation()} onContextMenu={event=>event.preventDefault()}>
-    <header className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="min-w-0"><h2 className="truncate text-sm font-bold text-navy">{title}</h2><p className="text-[10px] text-slate-500">Viewing time {formatDuration(progress.total_seconds + sessionSeconds)} · Opened {progress.open_count + 1} time(s) · Read {progress.progress_percent}% · Remaining {100-progress.progress_percent}%</p></div><div className="flex items-center gap-1.5"><div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"><button type="button" aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(0.75,Number((z-0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomOut className="h-3.5 w-3.5"/></button><button type="button" aria-label="Reset zoom" onClick={()=>setZoom(1)} className="px-2 text-xs font-bold text-navy cursor-pointer">{Math.round(zoom*100)}%</button><button type="button" aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(2.5,Number((z+0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomIn className="h-3.5 w-3.5"/></button></div><button type="button" onClick={()=>void close()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-navy cursor-pointer">Close</button></div></header>
+    <header className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="min-w-0"><h2 className="truncate text-sm font-bold text-navy">{title}</h2><p className="text-[10px] text-slate-500">Viewing time {formatDuration(progress.total_seconds + sessionSeconds)} · Opened {progress.open_count + 1} time(s) · Read {progress.progress_percent}% · Remaining {100-progress.progress_percent}%</p></div><div className="flex flex-wrap items-center gap-1.5">{!isAdminAccount && <button type="button" onClick={()=>setOutcomeOpen(v=>!v)} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${outcomeOpen ? 'border-teal bg-teal/10 text-teal' : 'border-slate-200 text-navy hover:border-teal'}`}><PenLine className="h-3.5 w-3.5"/><span>Learning Outcome</span></button>}<div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"><button type="button" aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(0.75,Number((z-0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomOut className="h-3.5 w-3.5"/></button><button type="button" aria-label="Reset zoom" onClick={()=>setZoom(1)} className="px-2 text-xs font-bold text-navy cursor-pointer">{Math.round(zoom*100)}%</button><button type="button" aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(2.5,Number((z+0.25).toFixed(2))))} className="rounded p-1.5 text-navy hover:bg-white cursor-pointer"><ZoomIn className="h-3.5 w-3.5"/></button></div><button type="button" onClick={()=>void close()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-navy cursor-pointer">Close</button></div></header>
+    {outcomeOpen && !isAdminAccount && <form onSubmit={(e)=>void saveOutcome(e)} className="z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs"><input type="text" value={outcomeDraft} onChange={e=>setOutcomeDraft(e.target.value)} placeholder="Write what you learned from this note..." className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-navy focus:outline-none focus:border-teal"/><div className="flex items-center gap-2">{outcomeStatus && <span className="text-[11px] font-bold text-teal">{outcomeStatus}</span>}<button type="submit" disabled={outcomeSaving} className="rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-dark disabled:opacity-50 cursor-pointer">{outcomeSaving ? 'Saving…' : 'Save Outcome'}</button></div></form>}
     {error && <div role="status" className="z-10 bg-amber-50 p-2 text-xs text-amber-900">{error}</div>}
     {loading && <div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Loading PDF…</div>}
     {pdfDocument && <div ref={scrollRef} onScroll={updateProgress} onContextMenu={event=>event.preventDefault()} className="relative min-h-0 flex-1 overflow-auto px-2 py-4 sm:px-8" style={{ userSelect: 'none' }}>

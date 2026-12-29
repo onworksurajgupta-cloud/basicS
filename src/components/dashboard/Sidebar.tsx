@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useDashboard } from '../../context/DashboardContext'
+import { UserAvatar } from '../UserAvatar'
 
 interface SidebarProps {
   mobileOpen: boolean
@@ -297,9 +298,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           {!sidebarCollapsed ? (
             <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-navy-card/60 border border-slate-200 dark:border-navy-light/40 flex items-center justify-between">
               <div className="flex items-center gap-2.5 overflow-hidden">
-                <div className="w-8 h-8 rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  {displayAvatar}
-                </div>
+                <UserAvatar
+                  name={displayName}
+                  avatar={displayAvatar}
+                  avatarUrl={!isAuthenticated && supabaseConfigured ? undefined : user.avatarUrl}
+                  size="sm"
+                />
                 <div className="overflow-hidden">
                   <div className="text-xs font-bold text-navy dark:text-canvas truncate">
                     {displayName}
@@ -311,9 +315,13 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               </div>
             </div>
           ) : (
-            <div className="w-8 h-8 mx-auto rounded-lg bg-teal text-white flex items-center justify-center font-bold text-xs">
-              {displayAvatar}
-            </div>
+            <UserAvatar
+              name={displayName}
+              avatar={displayAvatar}
+              avatarUrl={!isAuthenticated && supabaseConfigured ? undefined : user.avatarUrl}
+              size="sm"
+              className="mx-auto"
+            />
           )}
 
           {isAuthenticated ? (

@@ -25,11 +25,12 @@ export interface UnitItem {
 export interface StudyMaterialItem {
   id: string
   title: string
-  type: 'PDF Formula Sheet' | 'Handwritten Lecture Notes' | 'Numerical Problem Book' | 'Derivation Compendium'
+  type: string
   fileSize: string
   pages: number
   description: string
   downloadUrl?: string
+  createdAt?: string
 }
 
 export interface ModuleItem {
@@ -76,6 +77,7 @@ export interface Subject {
   tests: TestItem[]
   units: UnitItem[]
   studyMaterials: StudyMaterialItem[]
+  createdAt?: string
 }
 
 export type Course = Subject

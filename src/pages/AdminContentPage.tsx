@@ -12,12 +12,13 @@ import {
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDashboard } from '../context/DashboardContext'
 import { supabase } from '../services/supabaseClient'
+import { formatUploadDateTime } from '../services/performanceService'
 
 type AdminTab = 'courses' | 'materials' | 'tests' | 'reading'
-type Course = { id: string; code: string; name: string; level: string; description: string | null; instructor: string | null }
-type Material = { id: string; course_id: string; title: string; type: string; description: string | null; download_url: string | null }
-type TestRow = { id: string; title: string; type: string; question_mode: 'MCQ' | 'MSQ'; course_id: string | null; is_published: boolean }
-type ReadingReport = { student_id: string; material_id: string; open_count: number; total_seconds: number; progress_percent: number; updated_at: string; student_name: string; student_email: string; material_title: string }
+type Course = { id: string; code: string; name: string; level: string; description: string | null; instructor: string | null; created_at?: string | null }
+type Material = { id: string; course_id: string; title: string; type: string; description: string | null; download_url: string | null; created_at?: string | null }
+type TestRow = { id: string; title: string; type: string; question_mode: 'MCQ' | 'MSQ'; course_id: string | null; is_published: boolean; created_at?: string | null }
+type ReadingReport = { student_id: string; material_id: string; open_count: number; total_seconds: number; progress_percent: number; learning_outcome?: string | null; learning_outcome_updated_at?: string | null; updated_at: string; student_name: string; student_email: string; material_title: string }
 type MarkingScheme = { correct_selected: number; wrong_selected: number; correct_crossed: number; wrong_crossed: number; correct_unmarked: number; wrong_unmarked: number }
 type QuestionDraft = { prompt: string; options: string[]; correctIndices: number[] }
 
@@ -90,12 +91,25 @@ export function AdminContentPage() {
 
   const load = useCallback(async () => {
     if (!supabase) return
-    const [c, m, t, p] = await Promise.all([
-      supabase.from('courses').select('id,code,name,level,description,instructor').order('name'),
-      supabase.from('study_materials').select('id,course_id,title,type,description,download_url').order('created_at', { ascending: false }),
-      supabase.from('tests').select('id,title,type,question_mode,course_id,is_published').order('created_at', { ascending: false }),
-      supabase.from('material_reading_progress').select('student_id,material_id,open_count,total_seconds,progress_percent,updated_at').order('updated_at', { ascending: false }),
+    const [c, m, t] = await Promise.all([
+      supabase.from('courses').select('id,code,name,level,description,instructor,created_at').order('name'),
+      supabase.from('study_materials').select('id,course_id,title,type,description,download_url,created_at').order('created_at', { ascending: false }),
+      supabase.from('tests').select('id,title,type,question_mode,course_id,is_published,created_at').order('created_at', { ascending: false }),
     ])
+
+    let p = await supabase
+      .from('material_reading_progress')
+      .select('student_id,material_id,open_count,total_seconds,progress_percent,learning_outcome,learning_outcome_updated_at,updated_at')
+      .order('updated_at', { ascending: false })
+
+    if (p.error && p.error.message.includes('learning_outcome')) {
+      const fallback = await supabase
+        .from('material_reading_progress')
+        .select('student_id,material_id,open_count,total_seconds,progress_percent,updated_at')
+        .order('updated_at', { ascending: false })
+      p = fallback as typeof p
+    }
+
     const error = c.error || m.error || t.error || p.error
     if (error) setMessage(error.message)
     if (c.data) setCourses(c.data as Course[])
@@ -414,10 +428,17 @@ export function AdminContentPage() {
                     <button
                       type="button"
                       onClick={() => setCourseForm(c)}
-                      className="min-w-0 flex-1 truncate text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
+                      className="min-w-0 flex-1 text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
                     >
-                      <span className="font-bold text-teal">{c.code}</span> &middot; {c.name}{' '}
-                      <span className="text-xs text-slate-400">({c.level})</span>
+                      <div className="truncate">
+                        <span className="font-bold text-teal">{c.code}</span> &middot; {c.name}{' '}
+                        <span className="text-xs text-slate-400">({c.level})</span>
+                      </div>
+                      {c.created_at && (
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Uploaded: {formatUploadDateTime(c.created_at)}
+                        </div>
+                      )}
                     </button>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -620,11 +641,18 @@ export function AdminContentPage() {
                             setMaterialForm({ id: m.id, course_id: m.course_id, title: m.title, type: m.type, description: m.description || '', download_url: m.download_url || '' })
                             setSelectedPdf(null)
                           }}
-                          className="min-w-0 flex-1 truncate text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
+                          className="min-w-0 flex-1 text-left text-navy hover:text-teal dark:text-canvas cursor-pointer"
                         >
-                          {courseCode && <span className="mr-2 text-xs font-bold text-teal">{courseCode}</span>}
-                          <span className="font-semibold">{m.title}</span>{' '}
-                          <span className="text-xs text-slate-400">({m.type})</span>
+                          <div className="truncate">
+                            {courseCode && <span className="mr-2 text-xs font-bold text-teal">{courseCode}</span>}
+                            <span className="font-semibold">{m.title}</span>{' '}
+                            <span className="text-xs text-slate-400">({m.type})</span>
+                          </div>
+                          {m.created_at && (
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Uploaded: {formatUploadDateTime(m.created_at)}
+                            </div>
+                          )}
                         </button>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -803,7 +831,14 @@ export function AdminContentPage() {
               <div className="divide-y divide-slate-100 dark:divide-navy-light/40">
                 {tests.map(t => (
                   <div key={t.id} className="flex items-center justify-between gap-2 py-2.5 text-sm text-slate-600 dark:text-slate-300">
-                    <span><strong className="text-navy dark:text-canvas">{t.title}</strong> · {t.question_mode}</span>
+                    <div>
+                      <div><strong className="text-navy dark:text-canvas">{t.title}</strong> · {t.question_mode}</div>
+                      {t.created_at && (
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Uploaded: {formatUploadDateTime(t.created_at)}
+                        </div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className={`text-xs font-semibold ${t.is_published ? 'text-teal' : 'text-amber-600'}`}>
                         {t.is_published ? 'Published' : 'Draft'}
@@ -840,6 +875,11 @@ export function AdminContentPage() {
                   <span className="text-slate-600 dark:text-slate-300">{row.material_title} · Opened {row.open_count}× · {Math.floor(row.total_seconds / 60)}m {row.total_seconds % 60}s</span>
                   <span className="text-teal">Read {row.progress_percent}% · Remaining {100 - row.progress_percent}%</span>
                   <span className="text-xs text-slate-400">Updated {new Date(row.updated_at).toLocaleString()}</span>
+                  {row.learning_outcome && (
+                    <p className="sm:col-span-2 rounded bg-slate-50 dark:bg-navy p-2 text-xs text-slate-600 dark:text-slate-300">
+                      <strong className="text-navy dark:text-canvas">Learning Outcome:</strong> {row.learning_outcome}
+                    </p>
+                  )}
                 </article>
               ))}
             </div>

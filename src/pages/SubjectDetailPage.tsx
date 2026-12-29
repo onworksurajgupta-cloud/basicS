@@ -13,7 +13,9 @@ import {
 import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
 import { PdfStudyViewer } from '../components/PdfStudyViewer'
+import { MaterialLearningOutcomeBox } from '../components/MaterialLearningOutcomeBox'
 import { supabase } from '../services/supabaseClient'
+import { formatUploadDateTime } from '../services/performanceService'
 
 export function SubjectDetailPage() {
   const { subjectId } = useParams<{ subjectId: string }>()
@@ -42,14 +44,63 @@ export function SubjectDetailPage() {
     text: string
   } | null>(null)
   const [activeMaterial, setActiveMaterial] = useState<{ id: string; title: string; url: string } | null>(null)
-  const [materialProgress, setMaterialProgress] = useState<Record<string, { open_count: number; total_seconds: number; progress_percent: number }>>({})
+  const [materialProgress, setMaterialProgress] = useState<
+    Record<
+      string,
+      {
+        open_count: number
+        total_seconds: number
+        progress_percent: number
+        learning_outcome?: string | null
+        learning_outcome_updated_at?: string | null
+      }
+    >
+  >({})
 
   const refreshMaterialProgress = async () => {
     if (!supabase || !isAuthenticated) return
-    const { data } = await supabase.from('material_reading_progress').select('material_id,open_count,total_seconds,progress_percent').eq('student_id', user.id)
-    setMaterialProgress(Object.fromEntries((data||[]).map(row=>[row.material_id,{open_count:row.open_count,total_seconds:row.total_seconds,progress_percent:row.progress_percent}])))
+    let res = await supabase
+      .from('material_reading_progress')
+      .select('material_id,open_count,total_seconds,progress_percent,learning_outcome,learning_outcome_updated_at')
+      .eq('student_id', user.id)
+
+    if (res.error && res.error.message.includes('learning_outcome')) {
+      const fallback = await supabase
+        .from('material_reading_progress')
+        .select('material_id,open_count,total_seconds,progress_percent')
+        .eq('student_id', user.id)
+      res = fallback as typeof res
+    }
+
+    setMaterialProgress(
+      Object.fromEntries(
+        (res.data || []).map(row => [
+          row.material_id,
+          {
+            open_count: row.open_count,
+            total_seconds: row.total_seconds,
+            progress_percent: row.progress_percent,
+            learning_outcome: (row as { learning_outcome?: string | null }).learning_outcome ?? null,
+            learning_outcome_updated_at: (row as { learning_outcome_updated_at?: string | null }).learning_outcome_updated_at ?? null,
+          },
+        ])
+      )
+    )
   }
   useEffect(()=>{void refreshMaterialProgress()},[user.id,isAuthenticated])
+
+  const handleOutcomeSaved = (materialId: string, outcome: string) => {
+    setMaterialProgress(prev => ({
+      ...prev,
+      [materialId]: {
+        open_count: prev[materialId]?.open_count ?? 0,
+        total_seconds: prev[materialId]?.total_seconds ?? 0,
+        progress_percent: prev[materialId]?.progress_percent ?? 0,
+        learning_outcome: outcome || null,
+        learning_outcome_updated_at: outcome ? new Date().toISOString() : null,
+      },
+    }))
+  }
 
   const expandedUnitId =
     expandedState && expandedState.courseId === subject?.id
@@ -343,24 +394,57 @@ export function SubjectDetailPage() {
               ) : subject.studyMaterials.map((mat) => (
                 <div
                   key={mat.id}
-                  className="p-4 rounded-lg bg-slate-50 dark:bg-navy/40 border border-slate-200 dark:border-navy-light/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  className="p-4 rounded-lg bg-slate-50 dark:bg-navy/40 border border-slate-200 dark:border-navy-light/40 space-y-3 text-xs"
                 >
-                  <div className="space-y-1">
-                    <span className="font-semibold text-teal">{mat.type}</span>
-                    <h4 className="text-sm font-bold text-navy dark:text-canvas">{mat.title}</h4>
-                    <p className="text-slate-500">{mat.description}</p>
-                    <span className="text-slate-400">{mat.fileSize} &bull; {mat.pages} Pages</span>
-                    {isAuthenticated && <p className="pt-1 text-[11px] text-slate-500">{materialProgress[mat.id] ? `Opened ${materialProgress[mat.id].open_count}× · Viewed ${Math.floor(materialProgress[mat.id].total_seconds/60)}m ${materialProgress[mat.id].total_seconds%60}s · Read ${materialProgress[mat.id].progress_percent}% · Remaining ${100-materialProgress[mat.id].progress_percent}%` : 'Not opened yet · Read 0% · Remaining 100%'}</p>}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-teal">{mat.type}</span>
+                        {mat.createdAt && (
+                          <span className="text-[11px] text-slate-400">
+                            &bull; Uploaded: {formatUploadDateTime(mat.createdAt)}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="text-sm font-bold text-navy dark:text-canvas">{mat.title}</h4>
+                      <p className="text-slate-500">{mat.description}</p>
+                      {(mat.fileSize || mat.pages > 0) && (
+                        <span className="text-slate-400">
+                          {mat.fileSize ? `${mat.fileSize} • ` : ''}{mat.pages ? `${mat.pages} Pages` : ''}
+                        </span>
+                      )}
+                      {isAuthenticated && (
+                        <p className="pt-1 text-[11px] text-slate-500">
+                          {materialProgress[mat.id]
+                            ? `Opened ${materialProgress[mat.id].open_count}× · Viewed ${Math.floor(materialProgress[mat.id].total_seconds / 60)}m ${materialProgress[mat.id].total_seconds % 60}s · Read ${materialProgress[mat.id].progress_percent}% · Remaining ${100 - materialProgress[mat.id].progress_percent}%`
+                            : 'Not opened yet · Read 0% · Remaining 100%'}
+                        </p>
+                      )}
+                    </div>
+
+                    {mat.downloadUrl ? (
+                      <button
+                        type="button"
+                        className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs shrink-0 self-start sm:self-auto gap-1.5`}
+                        onClick={() => setActiveMaterial({ id: mat.id, title: mat.title, url: mat.downloadUrl! })}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View PDF</span>
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-400">PDF will be added soon</span>
+                    )}
                   </div>
 
-                  {mat.downloadUrl ? <button
-                    type="button"
-                    className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs shrink-0 self-start sm:self-auto gap-1.5`}
-                    onClick={() => setActiveMaterial({ id: mat.id, title: mat.title, url: mat.downloadUrl! })}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>View PDF</span>
-                  </button> : <span className="text-xs text-slate-400">PDF will be added soon</span>}
+                  {!isAdminAccount && (
+                    <MaterialLearningOutcomeBox
+                      materialId={mat.id}
+                      initialOutcome={materialProgress[mat.id]?.learning_outcome}
+                      updatedAt={materialProgress[mat.id]?.learning_outcome_updated_at}
+                      canEdit={isAuthenticated && !isAdminAccount}
+                      onSaved={handleOutcomeSaved}
+                    />
+                  )}
                 </div>
               ))}
             </div>
