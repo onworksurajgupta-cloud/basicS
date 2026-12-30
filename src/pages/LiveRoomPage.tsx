@@ -24,6 +24,9 @@ import {
   Radio,
   Download,
   CheckCircle2,
+  Maximize2,
+  Minimize2,
+  LayoutTemplate,
 } from 'lucide-react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { useDashboard } from '../context/DashboardContext'
@@ -71,6 +74,11 @@ type FloatingReaction = {
   senderName: string
 }
 
+type FaceCorner = 'tr' | 'br' | 'tl' | 'bl'
+type DockOrientation = 'auto' | 'side' | 'top-bottom'
+
+const FACE_CORNER_ORDER: FaceCorner[] = ['tr', 'br', 'bl', 'tl']
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -103,6 +111,12 @@ export function LiveRoomPage() {
   const [handRaised, setHandRaised] = useState(false)
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false)
   const [hasRemoteCamPip, setHasRemoteCamPip] = useState(false)
+  const [immersiveFull, setImmersiveFull] = useState(false)
+  const [faceCorner, setFaceCorner] = useState<FaceCorner>('tr')
+  const [dockOrientation, setDockOrientation] = useState<DockOrientation>('auto')
+  const [isLandscape, setIsLandscape] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : true,
+  )
 
   // Built-in Live Class Recording states
   const [isRecording, setIsRecording] = useState(false)
@@ -134,6 +148,7 @@ export function LiveRoomPage() {
   const [mediaNotice, setMediaNotice] = useState('')
 
   // Refs (keeping dynamic flags in refs prevents effect re-initialization on button toggles!)
+  const roomContainerRef = useRef<HTMLDivElement>(null)
   const channelRef = useRef<RealtimeChannel | null>(null)
   const localCamVideoRef = useRef<HTMLVideoElement>(null)
   const localScreenVideoRef = useRef<HTMLVideoElement>(null)
@@ -180,6 +195,30 @@ export function LiveRoomPage() {
     const t = window.setInterval(() => setClockText(formatClock()), 15000)
     return () => window.clearInterval(t)
   }, [])
+
+  useEffect(() => {
+    const onResize = () => setIsLandscape(window.innerWidth > window.innerHeight)
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setImmersiveFull(false)
+    }
+    window.addEventListener('resize', onResize)
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      document.removeEventListener('fullscreenchange', onFsChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isHost || accessState !== 'allowed') return
+    const vid = localCamVideoRef.current
+    if (vid && camStreamRef.current && camOn) {
+      if (vid.srcObject !== camStreamRef.current) {
+        vid.srcObject = camStreamRef.current
+      }
+      void vid.play().catch(() => undefined)
+    }
+  }, [accessState, camOn, isHost, presenting])
 
   useEffect(() => {
     if (!isRecording || recPaused) return
@@ -1028,6 +1067,9 @@ export function LiveRoomPage() {
   }
 
   const finalizeHostExit = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined)
+    }
     if (supabase && session) {
       await channelRef.current?.send({ type: 'broadcast', event: 'session-ended', payload: {} })
       await supabase.from('online_classes').update({ status: 'Completed' }).eq('id', session.id)
@@ -1035,6 +1077,38 @@ export function LiveRoomPage() {
     }
     cleanupMediaAndPeers()
     navigate('/online-class')
+  }
+
+  const toggleImmersiveFullscreen = async () => {
+    const next = !immersiveFull
+    setImmersiveFull(next)
+    if (next) {
+      setSidePanel('none')
+      setShowReactions(false)
+      try {
+        if (!document.fullscreenElement && roomContainerRef.current?.requestFullscreen) {
+          await roomContainerRef.current.requestFullscreen()
+        }
+      } catch {
+        // Fallback: immersiveFull still hides all HUD bars & padding on browsers without Fullscreen API (e.g. iOS Safari)
+      }
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined)
+    }
+  }
+
+  const cycleFaceCorner = () => {
+    setFaceCorner(prev => {
+      const idx = FACE_CORNER_ORDER.indexOf(prev)
+      return FACE_CORNER_ORDER[(idx + 1) % FACE_CORNER_ORDER.length]
+    })
+  }
+
+  const toggleDockAxis = () => {
+    setDockOrientation(prev => {
+      const curIsSide = prev === 'side' || (prev === 'auto' && isLandscape)
+      return curIsSide ? 'top-bottom' : 'side'
+    })
   }
 
   const handleEndOrLeave = async () => {
@@ -1181,156 +1255,207 @@ export function LiveRoomPage() {
   const studentShouldShowRemoteVideo = hasRemoteVideo && (hostParticipant ? (hostParticipant.camOn || hostParticipant.presenting) : true)
   const selectedSaveCourse = catalogCourses.find(c => c.id === saveCourseId)
 
+  // Non-overlapping Split Layout: 3 sides full Shared Screen + 1 reserved edge for Instructor Facecam
+  const showSplitFaceCam = isHost
+    ? (presenting && camOn)
+    : Boolean(hasRemoteCamPip && hostParticipant?.presenting && hostParticipant?.camOn)
+  const useSideDock = dockOrientation === 'side' || (dockOrientation === 'auto' && isLandscape)
+  const faceFirstInOrder = useSideDock
+    ? (faceCorner === 'tl' || faceCorner === 'bl')
+    : (faceCorner === 'tr' || faceCorner === 'tl')
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#202124] text-white select-none">
+    <div ref={roomContainerRef} className="fixed inset-0 z-50 flex flex-col bg-black text-white select-none">
       {/* Offscreen compositing canvas used when Host clicks Record */}
       <canvas ref={recCanvasRef} className="pointer-events-none fixed -left-[9999px] top-0 opacity-0" aria-hidden="true" />
 
-      {/* Main Area: Stage + Optional Right Drawer */}
-      <div className="flex flex-1 min-h-0 p-3 sm:p-4 gap-4">
-        <div className="relative flex-1 overflow-hidden rounded-2xl bg-[#18191b] border border-white/10 flex items-center justify-center">
-          {/* Top-left Live on basicS + Recording status */}
-          <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#202124]/85 border border-white/15 px-3 py-1 text-xs font-bold">
+      {/* Slim Header Bar OUTSIDE video stage (hidden in tap-to-fullscreen immersive mode) */}
+      {!immersiveFull && (
+        <header className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#18191b] px-3 py-1.5 text-[11px] shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-bold text-white">
               <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
               <span>Live on basicS</span>
             </span>
-            <span className="rounded-full bg-[#202124]/85 border border-teal/40 px-3 py-1 text-xs font-semibold text-teal-light">
+            <span className="rounded bg-teal/20 px-2 py-0.5 font-bold text-teal-light">
               {session.subject_code}
             </span>
-            {presenting && (
-              <span className="rounded-full bg-blue-600/90 px-3 py-1 text-xs font-bold">
-                Presenting your screen
-              </span>
+            <span className="hidden sm:inline truncate text-slate-300 max-w-xs">{session.title}</span>
+            {presenting && isHost && (
+              <span className="rounded bg-blue-600/85 px-2 py-0.5 font-bold">Presenting</span>
             )}
             {isRecording && (
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow ${recPaused ? 'bg-amber-500 text-slate-950' : 'bg-rose-600 text-white'}`}>
-                <span className={`h-2 w-2 rounded-full ${recPaused ? 'bg-slate-950' : 'bg-white animate-pulse'}`} />
-                {recPaused ? `REC PAUSED ${formatDurationTimer(recSeconds)}` : `REC ${formatDurationTimer(recSeconds)}`}
+              <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold ${recPaused ? 'bg-amber-500 text-slate-950' : 'bg-rose-600 text-white'}`}>
+                {recPaused ? `PAUSED ${formatDurationTimer(recSeconds)}` : `REC ${formatDurationTimer(recSeconds)}`}
               </span>
             )}
           </div>
 
-          {/* Top-right Raised Hands */}
-          <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {raisedHands.map(p => (
-              <span key={p.peerId} className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-slate-950 shadow">
-                <Hand className="h-3.5 w-3.5" /> {p.name} raised hand
+              <span key={p.peerId} className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">
+                <Hand className="h-3 w-3" /> {p.name}
               </span>
             ))}
+            {showSplitFaceCam && (
+              <button
+                type="button"
+                onClick={toggleDockAxis}
+                title="Switch facecam edge (Side column vs Top/Bottom row)"
+                className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#292a2d] px-2 py-1 text-[10px] font-semibold text-slate-200 hover:border-teal cursor-pointer"
+              >
+                <LayoutTemplate className="h-3 w-3 text-teal" />
+                <span>{useSideDock ? 'Side Edge' : 'Top/Bottom'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void toggleImmersiveFullscreen()}
+              title="Full screen"
+              className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#292a2d] px-2 py-1 text-[10px] font-semibold text-slate-200 hover:border-teal cursor-pointer"
+            >
+              <Maximize2 className="h-3 w-3 text-teal" />
+              <span className="hidden sm:inline">Full Screen</span>
+            </button>
           </div>
+        </header>
+      )}
 
-          {mediaNotice && (
-            <div className="absolute top-16 left-4 z-10 rounded-lg bg-amber-500/90 px-3 py-1.5 text-xs font-semibold text-slate-950">
-              {mediaNotice}
-            </div>
-          )}
-
-          {savedNotice && (
-            <div className="absolute top-16 right-4 z-10 inline-flex items-center gap-1.5 rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-white shadow">
-              <CheckCircle2 className="h-3.5 w-3.5" /> {savedNotice}
-            </div>
-          )}
-
-          {/* Stage Video */}
-          {isHost ? (
-            <>
-              {/* Presented Screen (shown full stage whenever presenting is true) */}
-              <video
-                ref={localScreenVideoRef}
-                muted
-                playsInline
-                autoPlay
-                className={`h-full w-full object-contain ${presenting ? 'block' : 'hidden'}`}
-              />
-
-              {/* Instructor Camera: full stage when not presenting; floating self-view PiP card when presenting! */}
-              <video
-                ref={localCamVideoRef}
-                muted
-                playsInline
-                autoPlay
-                className={
-                  presenting
-                    ? camOn
-                      ? 'absolute bottom-4 right-4 z-20 h-28 w-44 sm:h-36 sm:w-56 rounded-xl border-2 border-white/80 object-cover scale-x-[-1] shadow-2xl bg-black'
-                      : 'hidden'
-                    : camOn
-                      ? 'h-full w-full object-cover scale-x-[-1]'
-                      : 'hidden'
-                }
-              />
-
-              {!presenting && !camOn && (
-                <div className="flex flex-col items-center gap-3 text-center">
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-teal text-3xl font-bold text-white">
-                    {(user.name || 'I').charAt(0).toUpperCase()}
+      {/* Main Area: Edge-to-Edge Split Stage + Optional Side Drawer */}
+      <div className={`relative flex flex-1 min-h-0 ${immersiveFull ? 'p-0' : 'p-0 sm:p-2'} gap-2`}>
+        {/* Non-overlapping Split Container: Shared Screen takes 3 edges; Facecam occupies 1 clean strip */}
+        <div
+          onClick={() => void toggleImmersiveFullscreen()}
+          title={immersiveFull ? 'Tap screen to show controls' : 'Tap screen for Full Screen'}
+          className={`relative flex flex-1 min-w-0 min-h-0 overflow-hidden bg-black cursor-pointer ${
+            immersiveFull ? 'rounded-none' : 'sm:rounded-xl sm:border sm:border-white/10'
+          } ${showSplitFaceCam ? (useSideDock ? 'flex-row' : 'flex-col') : 'items-center justify-center'}`}
+        >
+          {/* Main Stage Video (Shared Screen or Full-Screen Camera) */}
+          <div className="relative flex-1 min-w-0 min-h-0 flex items-center justify-center bg-black">
+            {isHost ? (
+              <>
+                <video
+                  ref={localScreenVideoRef}
+                  muted
+                  playsInline
+                  autoPlay
+                  className={`h-full w-full object-contain ${presenting ? 'block' : 'hidden'}`}
+                />
+                {!presenting && (
+                  <video
+                    ref={localCamVideoRef}
+                    muted
+                    playsInline
+                    autoPlay
+                    className={`h-full w-full object-cover scale-x-[-1] ${camOn ? 'block' : 'hidden'}`}
+                  />
+                )}
+                {!presenting && !camOn && (
+                  <div className="flex flex-col items-center gap-3 text-center">
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-teal text-2xl font-bold text-white">
+                      {(user.name || 'I').charAt(0).toUpperCase()}
+                    </div>
+                    <p className="text-sm text-slate-300">Camera is off</p>
                   </div>
-                  <p className="text-sm text-slate-300">Camera is off</p>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <video
-                ref={remoteVideoRef}
-                playsInline
-                autoPlay
-                className={`h-full w-full object-contain ${studentShouldShowRemoteVideo ? 'block' : 'hidden'}`}
-              />
-              <video
-                ref={remoteCamVideoRef}
-                muted
-                playsInline
-                autoPlay
-                className={
-                  hasRemoteCamPip && hostParticipant?.presenting && hostParticipant?.camOn
-                    ? 'absolute bottom-4 right-4 z-20 h-24 w-36 sm:h-36 sm:w-56 rounded-xl border-2 border-white/80 object-cover scale-x-[-1] shadow-2xl bg-black'
-                    : 'hidden'
-                }
-              />
-              {!studentShouldShowRemoteVideo && (
-                <div className="flex flex-col items-center gap-3 text-center px-4">
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-teal text-3xl font-bold text-white">
-                    {session.instructor.charAt(0).toUpperCase()}
+                )}
+              </>
+            ) : (
+              <>
+                <video
+                  ref={remoteVideoRef}
+                  playsInline
+                  autoPlay
+                  className={`h-full w-full object-contain ${studentShouldShowRemoteVideo ? 'block' : 'hidden'}`}
+                />
+                {!studentShouldShowRemoteVideo && (
+                  <div className="flex flex-col items-center gap-3 text-center px-4">
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-teal text-2xl font-bold text-white">
+                      {session.instructor.charAt(0).toUpperCase()}
+                    </div>
+                    <p className="text-sm font-semibold">{session.instructor}</p>
+                    <p className="text-xs text-slate-400">
+                      {hostOnline ? 'Instructor camera is off' : 'Waiting for instructor to join…'}
+                    </p>
                   </div>
-                  <p className="text-sm font-semibold">{session.instructor}</p>
-                  <p className="text-xs text-slate-400">
-                    {hostOnline ? 'Instructor camera is off' : 'Waiting for instructor to join the room…'}
-                  </p>
-                </div>
-              )}
-              {needsAudioTap && (
-                <button
-                  type="button"
-                  onClick={enableAudioOnTap}
-                  className="absolute bottom-6 left-1/2 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-blue-700 cursor-pointer"
-                >
-                  <Volume2 className="h-4 w-4" /> Tap to Unmute Instructor Audio
-                </button>
-              )}
-            </>
-          )}
+                )}
+                {needsAudioTap && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); enableAudioOnTap() }}
+                    className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-blue-700 cursor-pointer"
+                  >
+                    <Volume2 className="h-4 w-4" /> Tap to Unmute Audio
+                  </button>
+                )}
+              </>
+            )}
 
-          {/* Speaker Name Plate Bottom-Left inside Tile */}
-          <div className="absolute bottom-4 left-4 rounded-lg bg-black/55 px-3 py-1 text-xs font-medium backdrop-blur-xs">
-            {isHost ? `${user.name} (You · Host)` : session.instructor}
-          </div>
-
-          {/* Floating Live Reactions */}
-          <div className="pointer-events-none absolute bottom-16 right-6 z-20 flex flex-col items-end gap-1.5">
-            {floatingReactions.map(r => (
-              <div key={r.id} className="inline-flex items-center gap-1.5 rounded-full bg-[#292a2d]/90 px-3 py-1 text-sm shadow animate-bounce">
-                <span>{r.emoji}</span>
-                <span className="text-[11px] text-slate-300">{r.senderName}</span>
+            {mediaNotice && !immersiveFull && (
+              <div className="absolute top-2 left-2 z-20 rounded bg-amber-500/90 px-2.5 py-1 text-[11px] font-semibold text-slate-950">
+                {mediaNotice}
               </div>
-            ))}
+            )}
+
+            {savedNotice && (
+              <div className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 rounded bg-teal px-2.5 py-1 text-[11px] font-bold text-white shadow">
+                <CheckCircle2 className="h-3.5 w-3.5" /> {savedNotice}
+              </div>
+            )}
+
+            {/* Floating Live Reactions */}
+            <div className="pointer-events-none absolute bottom-4 right-4 z-20 flex flex-col items-end gap-1.5">
+              {floatingReactions.map(r => (
+                <div key={r.id} className="inline-flex items-center gap-1.5 rounded-full bg-[#292a2d]/90 px-3 py-1 text-sm shadow animate-bounce">
+                  <span>{r.emoji}</span>
+                  <span className="text-[11px] text-slate-300">{r.senderName}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Dedicated Non-Overlapping Edge Strip for Instructor Facecam (tap tile to move corner) */}
+          <div
+            onClick={(e) => { e.stopPropagation(); cycleFaceCorner() }}
+            title="Tap to move corner (Top-Right / Bottom-Right / Bottom-Left / Top-Left)"
+            className={
+              showSplitFaceCam
+                ? `shrink-0 bg-[#111315] flex p-1 sm:p-1.5 ${
+                    faceFirstInOrder ? 'order-first' : 'order-last'
+                  } ${
+                    useSideDock
+                      ? `w-24 sm:w-40 md:w-48 h-full flex-col border-white/10 ${faceFirstInOrder ? 'border-r' : 'border-l'} ${
+                          faceCorner === 'tr' || faceCorner === 'tl' ? 'justify-start' : 'justify-end'
+                        }`
+                      : `w-full h-20 sm:h-28 flex-row items-center border-white/10 ${faceFirstInOrder ? 'border-b' : 'border-t'} ${
+                          faceCorner === 'tr' || faceCorner === 'br' ? 'justify-end' : 'justify-start'
+                        }`
+                  }`
+                : 'hidden'
+            }
+          >
+            <div
+              className={`relative overflow-hidden rounded-lg border border-white/25 bg-black shadow-lg ${
+                useSideDock ? 'w-full aspect-video' : 'h-full aspect-video'
+              }`}
+            >
+              <video
+                ref={isHost ? localCamVideoRef : remoteCamVideoRef}
+                muted
+                playsInline
+                autoPlay
+                className="h-full w-full object-cover scale-x-[-1]"
+              />
+              <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                {isHost ? 'You' : session.instructor}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Google Meet Right Drawer: People or In-Call Messages */}
-        {sidePanel !== 'none' && (
-          <aside className="flex w-80 shrink-0 flex-col rounded-2xl bg-white text-navy shadow-xl overflow-hidden dark:bg-[#292a2d] dark:text-white">
+        {/* Google Meet Right Drawer: People or In-Call Messages (overlay on mobile, side panel on desktop) */}
+        {sidePanel !== 'none' && !immersiveFull && (
+          <aside className="absolute inset-y-0 right-0 z-40 sm:relative flex w-full max-w-xs sm:w-80 shrink-0 flex-col sm:rounded-2xl bg-white text-navy shadow-xl overflow-hidden dark:bg-[#292a2d] dark:text-white">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-white/10">
               <h2 className="text-sm font-bold">
                 {sidePanel === 'people' ? `People (${participants.length})` : 'In-call messages'}
@@ -1412,8 +1537,9 @@ export function LiveRoomPage() {
         )}
       </div>
 
-      {/* Google Meet-style Bottom Control Bar */}
-      <footer className="relative flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+      {/* Compact Google Meet-style Bottom Control Bar (auto-hidden in immersive fullscreen) */}
+      {!immersiveFull && (
+        <footer className="relative flex flex-wrap items-center justify-between gap-2 bg-[#18191b] border-t border-white/10 px-3 py-2 sm:px-6 sm:py-3">
         <div className="hidden sm:flex items-center gap-2.5 text-sm min-w-0 max-w-xs">
           <span className="font-semibold text-slate-200">{clockText}</span>
           <span className="text-slate-500">|</span>
@@ -1551,7 +1677,16 @@ export function LiveRoomPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title={immersiveFull ? 'Exit full screen' : 'Full screen'}
+            onClick={() => void toggleImmersiveFullscreen()}
+            className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-[#3c4043] text-slate-200 cursor-pointer"
+          >
+            {immersiveFull ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
           <button
             type="button"
             title="Show everyone"
@@ -1584,6 +1719,7 @@ export function LiveRoomPage() {
           </button>
         </div>
       </footer>
+      )}
 
       {/* Post-Class / Recording Preview & Upload to Exact Course + Unit/Chapter + Lecture */}
       {isHost && recordedBlob && previewUrl && (
