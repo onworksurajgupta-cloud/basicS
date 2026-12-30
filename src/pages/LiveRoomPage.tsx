@@ -102,7 +102,7 @@ export function LiveRoomPage() {
   const [needsAudioTap, setNeedsAudioTap] = useState(false)
   const [handRaised, setHandRaised] = useState(false)
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false)
-  const [connectionLabel, setConnectionLabel] = useState('Connecting…')
+  const [hasRemoteCamPip, setHasRemoteCamPip] = useState(false)
 
   // Built-in Live Class Recording states
   const [isRecording, setIsRecording] = useState(false)
@@ -138,6 +138,7 @@ export function LiveRoomPage() {
   const localCamVideoRef = useRef<HTMLVideoElement>(null)
   const localScreenVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
+  const remoteCamVideoRef = useRef<HTMLVideoElement>(null)
   const recCanvasRef = useRef<HTMLCanvasElement>(null)
 
   const camStreamRef = useRef<MediaStream | null>(null)
@@ -154,7 +155,12 @@ export function LiveRoomPage() {
   const recDrawWorkerRef = useRef<Worker | null>(null)
   const recDrawTimerRef = useRef<number | null>(null)
 
-  const hostPeersRef = useRef<Map<string, { pc: RTCPeerConnection; audioSender: RTCRtpSender; videoSender: RTCRtpSender }>>(new Map())
+  const hostPeersRef = useRef<Map<string, {
+    pc: RTCPeerConnection
+    audioSender: RTCRtpSender
+    mainVideoSender: RTCRtpSender
+    camPipSender: RTCRtpSender
+  }>>(new Map())
   const hostIceQueuesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
   const viewerPcRef = useRef<RTCPeerConnection | null>(null)
   const viewerHostIdRef = useRef<string | null>(null)
@@ -314,6 +320,7 @@ export function LiveRoomPage() {
     if (localCamVideoRef.current) localCamVideoRef.current.srcObject = null
     if (localScreenVideoRef.current) localScreenVideoRef.current.srcObject = null
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null
+    if (remoteCamVideoRef.current) remoteCamVideoRef.current.srcObject = null
   }, [stopRecDrawLoop])
 
   // Static presence sync reading mediaStateRef so channel effect never re-runs on toggles
@@ -334,21 +341,24 @@ export function LiveRoomPage() {
     })
   }, [isHost, myPeerId, user.id, user.name])
 
-  const getActiveHostVideoTrack = useCallback((): MediaStreamTrack | null => {
+  const getActiveHostTracks = useCallback((): {
+    mainTrack: MediaStreamTrack | null
+    camPipTrack: MediaStreamTrack | null
+  } => {
     const cur = mediaStateRef.current
-    if (cur.presenting && screenStreamRef.current) {
-      return screenStreamRef.current.getVideoTracks()[0] || null
+    const camTrack = cur.camOn && camStreamRef.current ? camStreamRef.current.getVideoTracks()[0] || null : null
+    const screenTrack = cur.presenting && screenStreamRef.current ? screenStreamRef.current.getVideoTracks()[0] || null : null
+    if (screenTrack) {
+      return { mainTrack: screenTrack, camPipTrack: camTrack }
     }
-    if (cur.camOn && camStreamRef.current) {
-      return camStreamRef.current.getVideoTracks()[0] || null
-    }
-    return null
+    return { mainTrack: camTrack, camPipTrack: null }
   }, [])
 
-  const replaceVideoForAllPeers = useCallback(async (track: MediaStreamTrack | null) => {
-    const ops = Array.from(hostPeersRef.current.values()).map(({ videoSender }) =>
-      videoSender.replaceTrack(track).catch(() => undefined),
-    )
+  const syncHostVideoTracksToPeers = useCallback(async (mainTrack: MediaStreamTrack | null, camPipTrack: MediaStreamTrack | null) => {
+    const ops = Array.from(hostPeersRef.current.values()).flatMap(({ mainVideoSender, camPipSender }) => [
+      mainVideoSender.replaceTrack(mainTrack).catch(() => undefined),
+      camPipSender.replaceTrack(camPipTrack).catch(() => undefined),
+    ])
     await Promise.all(ops)
   }, [])
 
@@ -361,14 +371,17 @@ export function LiveRoomPage() {
 
     const pc = new RTCPeerConnection(RTC_CONFIG)
     const audioTransceiver = pc.addTransceiver('audio', { direction: 'sendonly' })
-    const videoTransceiver = pc.addTransceiver('video', { direction: 'sendonly' })
+    const mainVideoTransceiver = pc.addTransceiver('video', { direction: 'sendonly' })
+    const camPipTransceiver = pc.addTransceiver('video', { direction: 'sendonly' })
     const audioSender = audioTransceiver.sender
-    const videoSender = videoTransceiver.sender
+    const mainVideoSender = mainVideoTransceiver.sender
+    const camPipSender = camPipTransceiver.sender
 
     const audioTrack = audioDestRef.current?.stream.getAudioTracks()[0] || null
-    const videoTrack = getActiveHostVideoTrack()
+    const { mainTrack, camPipTrack } = getActiveHostTracks()
     if (audioTrack) await audioSender.replaceTrack(audioTrack).catch(() => undefined)
-    if (videoTrack) await videoSender.replaceTrack(videoTrack).catch(() => undefined)
+    if (mainTrack) await mainVideoSender.replaceTrack(mainTrack).catch(() => undefined)
+    if (camPipTrack) await camPipSender.replaceTrack(camPipTrack).catch(() => undefined)
 
     pc.onicecandidate = (e) => {
       if (e.candidate) {
@@ -386,7 +399,7 @@ export function LiveRoomPage() {
       }
     }
 
-    hostPeersRef.current.set(viewerPeerId, { pc, audioSender, videoSender })
+    hostPeersRef.current.set(viewerPeerId, { pc, audioSender, mainVideoSender, camPipSender })
     hostIceQueuesRef.current.set(viewerPeerId, [])
 
     const offer = await pc.createOffer()
@@ -396,7 +409,7 @@ export function LiveRoomPage() {
       event: 'webrtc-offer',
       payload: { to: viewerPeerId, from: myPeerId, sdp: offer },
     })
-  }, [getActiveHostVideoTrack, myPeerId])
+  }, [getActiveHostTracks, myPeerId])
 
   // 2. Setup Media (Host) & Realtime Channel (Host + Students)
   // Depends ONLY on [accessState, isHost, myPeerId, sessionId] so screen/mic/cam toggles stay live!
@@ -460,7 +473,6 @@ export function LiveRoomPage() {
         sysGainRef.current = sysGain
 
         if (notices.length > 0) setMediaNotice(notices.join(' '))
-        setConnectionLabel('Live on basicS')
       }
 
       const channel = db.channel(`basics-live:${sessionId}`, {
@@ -553,21 +565,49 @@ export function LiveRoomPage() {
           viewerPcRef.current = pc
           viewerIceQueueRef.current = []
 
-          const remoteStream = new MediaStream()
+          const mainStream = new MediaStream()
+          const camPipStream = new MediaStream()
+          let videoTrackCount = 0
 
           pc.ontrack = (event) => {
-            remoteStream.addTrack(event.track)
-            if (event.track.kind === 'video') {
-              setHasRemoteVideo(true)
+            if (event.track.kind === 'audio') {
+              mainStream.addTrack(event.track)
+              const vid = remoteVideoRef.current
+              if (vid) {
+                vid.srcObject = mainStream
+                vid.play().catch(() => {
+                  vid.muted = true
+                  setSpeakerMuted(true)
+                  setNeedsAudioTap(true)
+                  void vid.play().catch(() => undefined)
+                })
+              }
+              return
             }
-            const vid = remoteVideoRef.current
-            if (vid) {
-              vid.srcObject = remoteStream
-              vid.play().catch(() => {
-                vid.muted = true
-                setNeedsAudioTap(true)
-                void vid.play().catch(() => undefined)
-              })
+
+            const isCamPip = event.transceiver?.mid === '2' || (!event.transceiver?.mid && videoTrackCount > 0)
+            videoTrackCount += 1
+
+            if (isCamPip) {
+              camPipStream.addTrack(event.track)
+              setHasRemoteCamPip(true)
+              if (remoteCamVideoRef.current) {
+                remoteCamVideoRef.current.srcObject = camPipStream
+                void remoteCamVideoRef.current.play().catch(() => undefined)
+              }
+            } else {
+              mainStream.addTrack(event.track)
+              setHasRemoteVideo(true)
+              const vid = remoteVideoRef.current
+              if (vid) {
+                vid.srcObject = mainStream
+                vid.play().catch(() => {
+                  vid.muted = true
+                  setSpeakerMuted(true)
+                  setNeedsAudioTap(true)
+                  void vid.play().catch(() => undefined)
+                })
+              }
             }
           }
 
@@ -578,13 +618,6 @@ export function LiveRoomPage() {
                 event: 'webrtc-ice',
                 payload: { to: viewerHostIdRef.current, from: myPeerId, candidate: e.candidate.toJSON() },
               })
-            }
-          }
-
-          pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'connected') setConnectionLabel('Connected live')
-            else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-              setConnectionLabel('Reconnecting…')
             }
           }
 
@@ -667,8 +700,10 @@ export function LiveRoomPage() {
     if (!next) {
       camStreamRef.current?.getTracks().forEach(t => { t.enabled = false })
       setCamOn(false)
-      if (!presenting) {
-        await replaceVideoForAllPeers(null)
+      if (presenting && screenStreamRef.current) {
+        await syncHostVideoTracksToPeers(screenStreamRef.current.getVideoTracks()[0] || null, null)
+      } else {
+        await syncHostVideoTracksToPeers(null, null)
       }
       trackPresence({ camOn: false })
       return
@@ -694,8 +729,11 @@ export function LiveRoomPage() {
       localCamVideoRef.current.srcObject = camStreamRef.current
       void localCamVideoRef.current.play().catch(() => undefined)
     }
-    if (!presenting && camStreamRef.current) {
-      await replaceVideoForAllPeers(camStreamRef.current.getVideoTracks()[0] || null)
+    const camTrack = camStreamRef.current?.getVideoTracks()[0] || null
+    if (presenting && screenStreamRef.current) {
+      await syncHostVideoTracksToPeers(screenStreamRef.current.getVideoTracks()[0] || null, camTrack)
+    } else {
+      await syncHostVideoTracksToPeers(camTrack, null)
     }
     trackPresence({ camOn: true })
   }
@@ -712,12 +750,12 @@ export function LiveRoomPage() {
     }
     setPresenting(false)
     if (mediaStateRef.current.camOn && camStreamRef.current) {
-      await replaceVideoForAllPeers(camStreamRef.current.getVideoTracks()[0] || null)
+      await syncHostVideoTracksToPeers(camStreamRef.current.getVideoTracks()[0] || null, null)
     } else {
-      await replaceVideoForAllPeers(null)
+      await syncHostVideoTracksToPeers(null, null)
     }
     trackPresence({ presenting: false })
-  }, [replaceVideoForAllPeers, trackPresence])
+  }, [syncHostVideoTracksToPeers, trackPresence])
 
   const toggleScreenShare = async () => {
     if (presenting) {
@@ -748,9 +786,12 @@ export function LiveRoomPage() {
         sysSourceRef.current = src
       }
 
-      await replaceVideoForAllPeers(screenStream.getVideoTracks()[0] || null)
-      const track = screenStream.getVideoTracks()[0]
-      if (track) track.onended = () => { void stopScreenShare() }
+      const screenTrack = screenStream.getVideoTracks()[0] || null
+      const camTrack = mediaStateRef.current.camOn && camStreamRef.current
+        ? camStreamRef.current.getVideoTracks()[0] || null
+        : null
+      await syncHostVideoTracksToPeers(screenTrack, camTrack)
+      if (screenTrack) screenTrack.onended = () => { void stopScreenShare() }
       trackPresence({ presenting: true })
     } catch {
       // Cancelled screen picker
@@ -1170,13 +1211,8 @@ export function LiveRoomPage() {
             )}
           </div>
 
-          {/* Top-right Watermark / Status / Raised Hands */}
+          {/* Top-right Raised Hands */}
           <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
-            {!isHost && (
-              <span className="rounded-full bg-[#202124]/85 border border-white/10 px-3 py-1 text-[11px] text-slate-300">
-                {hostOnline ? connectionLabel : 'Waiting for instructor…'}
-              </span>
-            )}
             {raisedHands.map(p => (
               <span key={p.peerId} className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-slate-950 shadow">
                 <Hand className="h-3.5 w-3.5" /> {p.name} raised hand
@@ -1241,6 +1277,17 @@ export function LiveRoomPage() {
                 playsInline
                 autoPlay
                 className={`h-full w-full object-contain ${studentShouldShowRemoteVideo ? 'block' : 'hidden'}`}
+              />
+              <video
+                ref={remoteCamVideoRef}
+                muted
+                playsInline
+                autoPlay
+                className={
+                  hasRemoteCamPip && hostParticipant?.presenting && hostParticipant?.camOn
+                    ? 'absolute bottom-4 right-4 z-20 h-24 w-36 sm:h-36 sm:w-56 rounded-xl border-2 border-white/80 object-cover scale-x-[-1] shadow-2xl bg-black'
+                    : 'hidden'
+                }
               />
               {!studentShouldShowRemoteVideo && (
                 <div className="flex flex-col items-center gap-3 text-center px-4">
