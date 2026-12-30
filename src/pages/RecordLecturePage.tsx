@@ -25,7 +25,12 @@ import {
   RectangleHorizontal,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
-import { supabase } from '../services/supabaseClient'
+import {
+  publishLectureRecording,
+  formatDurationTimer as formatTimer,
+  formatBytes as formatFileSize,
+  getMediaFileExtension as getFileExtension,
+} from '../services/recordingUploadService'
 import { BUTTON_STYLES } from '../theme/tokens'
 
 const VIDEO_OR_AUDIO_EXT_RE = /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|ogv|mp3|m4a|wav|ogg|aac)$/i
@@ -54,31 +59,6 @@ const CAM_SIZE_RATIO: Record<CamSize, number> = {
 const QUALITY_CONFIG: Record<QualityPreset, { width: number; height: number; bitrate: number }> = {
   '720p': { width: 1280, height: 720, bitrate: 2_200_000 },
   '1080p': { width: 1920, height: 1080, bitrate: 4_000_000 },
-}
-
-function formatTimer(totalSeconds: number): string {
-  const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
-  const s = String(totalSeconds % 60).padStart(2, '0')
-  return `${m}:${s}`
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function getFileExtension(blob: Blob): string {
-  if (blob instanceof File && blob.name.includes('.')) {
-    const ext = blob.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (ext) return ext
-  }
-  const cleanMime = blob.type.split(';')[0].trim().toLowerCase()
-  if (cleanMime === 'video/mp4' || cleanMime === 'audio/mp4') return 'mp4'
-  if (cleanMime === 'video/quicktime') return 'mov'
-  if (cleanMime === 'video/x-matroska') return 'mkv'
-  if (cleanMime === 'audio/mpeg') return 'mp3'
-  if (cleanMime === 'audio/wav') return 'wav'
-  return 'webm'
 }
 
 export function RecordLecturePage() {
@@ -116,6 +96,8 @@ export function RecordLecturePage() {
   const [externalVideoUrl, setExternalVideoUrl] = useState('')
   const [showLinkInput, setShowLinkInput] = useState(false)
   const [selectedCourseId, setSelectedCourseId] = useState('')
+  const [selectedUnitId, setSelectedUnitId] = useState('')
+  const [newUnitTitle, setNewUnitTitle] = useState('')
   const [lectureTitle, setLectureTitle] = useState('')
   const [uploading, setUploading] = useState(false)
   const [statusNote, setStatusNote] = useState('')
@@ -892,6 +874,8 @@ export function RecordLecturePage() {
     setPreviewMuted(false)
     setLectureTitle('')
     setSelectedCourseId('')
+    setSelectedUnitId('')
+    setNewUnitTitle('')
     setPostedCourse(null)
     setStatusNote('')
     setErrorMsg('')
@@ -916,15 +900,6 @@ export function RecordLecturePage() {
 
   const handlePostLecture = async (e: FormEvent) => {
     e.preventDefault()
-    if (!supabase) {
-      setErrorMsg('Connect Supabase before posting a recorded lecture.')
-      return
-    }
-    const cleanExternalUrl = externalVideoUrl.trim()
-    if (!recordedBlob && !cleanExternalUrl) {
-      setErrorMsg('Record a lecture, upload a video file, or paste a video link first.')
-      return
-    }
     if (!selectedCourseId || !lectureTitle.trim()) {
       setErrorMsg('Select which course to post into and enter a lecture title.')
       return
@@ -938,105 +913,28 @@ export function RecordLecturePage() {
 
     setUploading(true)
     setErrorMsg('')
-
-    let storedVideoValue = cleanExternalUrl
-    let uploadedPath: string | null = null
-
-    if (!storedVideoValue && recordedBlob) {
-      const ext = getFileExtension(recordedBlob)
-      const cleanContentType = (recordedBlob.type || `video/${ext === 'mp4' ? 'mp4' : 'webm'}`).split(';')[0].trim()
-      const filePath = `${course.id}/${crypto.randomUUID()}.${ext}`
-
-      const { error: uploadErr } = await supabase.storage
-        .from('recorded-lectures')
-        .upload(filePath, recordedBlob, { contentType: cleanContentType, upsert: false })
-
-      if (uploadErr) {
-        setUploading(false)
-        const msg = uploadErr.message || 'Upload failed.'
-        if (msg.toLowerCase().includes('bucket') && msg.toLowerCase().includes('not found')) {
-          setErrorMsg(
-            'Upload blocked: the "recorded-lectures" storage bucket does not exist yet. Run supabase/migrations/20261213_live_and_recordings.sql in Supabase SQL Editor, or paste an external video link below.',
-          )
-        } else if (msg.toLowerCase().includes('exceeded') || msg.toLowerCase().includes('too large') || msg.includes('413')) {
-          setErrorMsg(
-            `Upload failed (${formatFileSize(recordedBlob.size)}): Supabase Free plan caps uploads at 50 MB per file. Download your recording, upload to YouTube/Drive, and paste the link below.`,
-          )
-        } else {
-          setErrorMsg(`Upload failed: ${msg}`)
-        }
-        return
-      }
-      uploadedPath = filePath
-      storedVideoValue = filePath
-    }
-
-    let unitId = course.units[0]?.id
-    let nextNumber = (course.units[0]?.lectures.length || 0) + 1
-
-    if (!unitId) {
-      const { data: existingUnits, error: unitQueryErr } = await supabase
-        .from('units')
-        .select('id')
-        .eq('course_id', course.id)
-        .order('sort_order', { ascending: true })
-        .limit(1)
-
-      if (unitQueryErr) {
-        if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
-        setUploading(false)
-        setErrorMsg(unitQueryErr.message)
-        return
-      }
-
-      if (existingUnits && existingUnits.length > 0) {
-        unitId = existingUnits[0].id as string
-      } else {
-        const newUnitId = `${course.id}-recordings`
-        const { error: unitErr } = await supabase.from('units').insert({
-          id: newUnitId,
-          course_id: course.id,
-          unit_number: 1,
-          title: 'Recorded Lectures',
-          description: 'Recorded lessons posted by instructor',
-          sort_order: 1,
-        })
-        if (unitErr) {
-          if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
-          setUploading(false)
-          setErrorMsg(unitErr.message)
-          return
-        }
-        unitId = newUnitId
-        nextNumber = 1
-      }
-    }
-
-    const durationText = seconds > 0 ? formatTimer(seconds) : 'Recorded'
-    const { error: lecErr } = await supabase.from('lectures').insert({
-      id: `lec-${crypto.randomUUID()}`,
-      unit_id: unitId,
-      course_id: course.id,
-      lecture_number: nextNumber,
-      title: lectureTitle.trim(),
-      duration: durationText,
-      video_url: storedVideoValue,
-      notes_available: false,
-      sort_order: nextNumber,
+    const res = await publishLectureRecording({
+      course,
+      existingUnitId: selectedUnitId || undefined,
+      newUnitTitle: selectedUnitId ? undefined : newUnitTitle,
+      lectureTitle,
+      durationSeconds: seconds,
+      recordedBlob,
+      externalVideoUrl,
     })
 
-    if (lecErr) {
-      if (uploadedPath) await supabase.storage.from('recorded-lectures').remove([uploadedPath])
-      setUploading(false)
-      setErrorMsg(lecErr.message)
+    setUploading(false)
+    if (res.error) {
+      setErrorMsg(res.error)
       return
     }
 
     await refreshCatalog()
-    setUploading(false)
     setPostedCourse({ id: course.id, code: course.code, name: course.name })
     setLectureTitle('')
     setSelectedCourseId('')
+    setSelectedUnitId('')
+    setNewUnitTitle('')
     setExternalVideoUrl('')
     setShowLinkInput(false)
     if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -1059,6 +957,7 @@ export function RecordLecturePage() {
   }
 
   const readyToPost = Boolean(recordedBlob || (showLinkInput && externalVideoUrl.trim()))
+  const selectedCourseObj = catalogCourses.find(c => c.id === selectedCourseId)
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
@@ -1559,7 +1458,7 @@ export function RecordLecturePage() {
                 <select
                   required
                   value={selectedCourseId}
-                  onChange={e => setSelectedCourseId(e.target.value)}
+                  onChange={e => { setSelectedCourseId(e.target.value); setSelectedUnitId('') }}
                   className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
                 >
                   <option value="">Choose which course…</option>
@@ -1570,6 +1469,39 @@ export function RecordLecturePage() {
                   ))}
                 </select>
               </label>
+
+              {selectedCourseObj && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-navy dark:text-canvas">
+                    Unit / Chapter
+                    <select
+                      value={selectedUnitId}
+                      onChange={e => setSelectedUnitId(e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
+                    >
+                      <option value="">+ Create New Unit / Chapter</option>
+                      {selectedCourseObj.units.map(u => (
+                        <option key={u.id} value={u.id}>
+                          Unit {u.unitNumber}: {u.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {!selectedUnitId && (
+                    <label className="block text-xs font-bold text-navy dark:text-canvas">
+                      New Unit / Chapter Name
+                      <input
+                        type="text"
+                        placeholder="e.g. Unit 1: Stress Transformation"
+                        value={newUnitTitle}
+                        onChange={e => setNewUnitTitle(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
 
               <label className="block text-xs font-bold text-navy dark:text-canvas">
                 Lecture Title *

@@ -7,6 +7,10 @@ import {
   VideoOff,
   Monitor,
   MonitorOff,
+  CircleDot,
+  Pause,
+  Play,
+  Square,
   Hand,
   Smile,
   Users,
@@ -18,10 +22,18 @@ import {
   X,
   Lock,
   Radio,
+  Download,
+  CheckCircle2,
 } from 'lucide-react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { useDashboard } from '../context/DashboardContext'
 import { supabase, recordClassActivity } from '../services/supabaseClient'
+import {
+  publishLectureRecording,
+  formatDurationTimer,
+  formatBytes,
+  getMediaFileExtension,
+} from '../services/recordingUploadService'
 import { BUTTON_STYLES } from '../theme/tokens'
 
 type ClassDetail = {
@@ -75,9 +87,10 @@ function formatClock(): string {
 export function LiveRoomPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
-  const { user, role, isAuthenticated, isAdminAccount, authLoading, enrollments } = useDashboard()
+  const { user, role, isAuthenticated, isAdminAccount, authLoading, enrollments, catalogCourses, refreshCatalog } = useDashboard()
 
   const isHost = role === 'admin'
+  const [myPeerId] = useState<string>(() => crypto.randomUUID())
   const [session, setSession] = useState<ClassDetail | null>(null)
   const [accessState, setAccessState] = useState<'loading' | 'allowed' | 'unauthenticated' | 'not_enrolled' | 'ended' | 'not_found'>('loading')
 
@@ -91,6 +104,24 @@ export function LiveRoomPage() {
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false)
   const [connectionLabel, setConnectionLabel] = useState('Connecting…')
 
+  // Built-in Live Class Recording states
+  const [isRecording, setIsRecording] = useState(false)
+  const [recPaused, setRecPaused] = useState(false)
+  const [recSeconds, setRecSeconds] = useState(0)
+  const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [pendingEndAfterSave, setPendingEndAfterSave] = useState(false)
+
+  // Save Recording Modal form state
+  const [saveCourseId, setSaveCourseId] = useState('')
+  const [saveUnitId, setSaveUnitId] = useState('')
+  const [newUnitTitle, setNewUnitTitle] = useState('')
+  const [saveLectureTitle, setSaveLectureTitle] = useState('')
+  const [externalVideoUrl, setExternalVideoUrl] = useState('')
+  const [savingRecording, setSavingRecording] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [savedNotice, setSavedNotice] = useState('')
+
   // UI Panels & Chat
   const [sidePanel, setSidePanel] = useState<'none' | 'people' | 'chat'>('none')
   const [showReactions, setShowReactions] = useState(false)
@@ -102,12 +133,12 @@ export function LiveRoomPage() {
   const [clockText, setClockText] = useState(formatClock)
   const [mediaNotice, setMediaNotice] = useState('')
 
-  // Identity & WebRTC Refs
-  const [myPeerId] = useState<string>(() => crypto.randomUUID())
+  // Refs (keeping dynamic flags in refs prevents effect re-initialization on button toggles!)
   const channelRef = useRef<RealtimeChannel | null>(null)
-
-  const localVideoRef = useRef<HTMLVideoElement>(null)
+  const localCamVideoRef = useRef<HTMLVideoElement>(null)
+  const localScreenVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
+  const recCanvasRef = useRef<HTMLCanvasElement>(null)
 
   const camStreamRef = useRef<MediaStream | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
@@ -118,15 +149,21 @@ export function LiveRoomPage() {
   const sysGainRef = useRef<GainNode | null>(null)
   const sysSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
 
-  // Host holds one peer connection per connected student
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recChunksRef = useRef<Blob[]>([])
+  const recDrawWorkerRef = useRef<Worker | null>(null)
+  const recDrawTimerRef = useRef<number | null>(null)
+
   const hostPeersRef = useRef<Map<string, { pc: RTCPeerConnection; audioSender: RTCRtpSender; videoSender: RTCRtpSender }>>(new Map())
   const hostIceQueuesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
-
-  // Student holds single peer connection to instructor
   const viewerPcRef = useRef<RTCPeerConnection | null>(null)
   const viewerHostIdRef = useRef<string | null>(null)
   const viewerIceQueueRef = useRef<RTCIceCandidateInit[]>([])
-  const remoteStreamRef = useRef<MediaStream | null>(null)
+
+  const mediaStateRef = useRef({ micOn, camOn, presenting, handRaised })
+  useEffect(() => {
+    mediaStateRef.current = { micOn, camOn, presenting, handRaised }
+  }, [micOn, camOn, presenting, handRaised])
 
   const sidePanelRef = useRef(sidePanel)
   useEffect(() => {
@@ -136,6 +173,29 @@ export function LiveRoomPage() {
   useEffect(() => {
     const t = window.setInterval(() => setClockText(formatClock()), 15000)
     return () => window.clearInterval(t)
+  }, [])
+
+  useEffect(() => {
+    if (!isRecording || recPaused) return
+    const t = window.setInterval(() => setRecSeconds(s => s + 1), 1000)
+    return () => window.clearInterval(t)
+  }, [isRecording, recPaused])
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+    }
+  }, [previewUrl])
+
+  const stopRecDrawLoop = useCallback(() => {
+    if (recDrawWorkerRef.current) {
+      recDrawWorkerRef.current.terminate()
+      recDrawWorkerRef.current = null
+    }
+    if (recDrawTimerRef.current !== null) {
+      window.clearInterval(recDrawTimerRef.current)
+      recDrawTimerRef.current = null
+    }
   }, [])
 
   // 1. Load session & verify course enrollment
@@ -167,6 +227,8 @@ export function LiveRoomPage() {
       }
       const cls = data as ClassDetail
       setSession(cls)
+      setSaveCourseId(cls.course_id || '')
+      setSaveLectureTitle(cls.title)
 
       if (cls.status === 'Completed' && !isHost) {
         setAccessState('ended')
@@ -194,7 +256,6 @@ export function LiveRoomPage() {
 
       setAccessState('allowed')
 
-      // Mark attendance for enrolled student joining Live on basicS
       if (!isAdminAccount && cls.status === 'Live Now') {
         void recordClassActivity({
           studentId: user.id,
@@ -211,6 +272,10 @@ export function LiveRoomPage() {
   }, [authLoading, enrollments, isAdminAccount, isAuthenticated, isHost, sessionId, user.id])
 
   const cleanupMediaAndPeers = useCallback(() => {
+    stopRecDrawLoop()
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop()
+    }
     hostPeersRef.current.forEach(({ pc }) => pc.close())
     hostPeersRef.current.clear()
     hostIceQueuesRef.current.clear()
@@ -235,37 +300,39 @@ export function LiveRoomPage() {
       void audioCtxRef.current.close()
       audioCtxRef.current = null
     }
-    if (localVideoRef.current) localVideoRef.current.srcObject = null
+    if (localCamVideoRef.current) localCamVideoRef.current.srcObject = null
+    if (localScreenVideoRef.current) localScreenVideoRef.current.srcObject = null
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null
-  }, [])
+  }, [stopRecDrawLoop])
 
-  // Sync local presence state (mic, cam, presenting, handRaised)
+  // Static presence sync reading mediaStateRef so channel effect never re-runs on toggles
   const trackPresence = useCallback((overrides?: Partial<ParticipantInfo>) => {
     const ch = channelRef.current
     if (!ch) return
+    const cur = mediaStateRef.current
     void ch.track({
       peerId: myPeerId,
       userId: user.id,
       name: user.name || 'User',
       isHost,
-      handRaised,
-      camOn,
-      micOn,
-      presenting,
+      handRaised: cur.handRaised,
+      camOn: cur.camOn,
+      micOn: cur.micOn,
+      presenting: cur.presenting,
       ...overrides,
     })
-  }, [camOn, handRaised, isHost, micOn, myPeerId, presenting, user.id, user.name])
+  }, [isHost, myPeerId, user.id, user.name])
 
-  // Helper: get current outbound video track for Host (Screen takes spotlight over Camera)
   const getActiveHostVideoTrack = useCallback((): MediaStreamTrack | null => {
-    if (presenting && screenStreamRef.current) {
+    const cur = mediaStateRef.current
+    if (cur.presenting && screenStreamRef.current) {
       return screenStreamRef.current.getVideoTracks()[0] || null
     }
-    if (camOn && camStreamRef.current) {
+    if (cur.camOn && camStreamRef.current) {
       return camStreamRef.current.getVideoTracks()[0] || null
     }
     return null
-  }, [camOn, presenting])
+  }, [])
 
   const replaceVideoForAllPeers = useCallback(async (track: MediaStreamTrack | null) => {
     const ops = Array.from(hostPeersRef.current.values()).map(({ videoSender }) =>
@@ -274,7 +341,6 @@ export function LiveRoomPage() {
     await Promise.all(ops)
   }, [])
 
-  // Host: create RTCPeerConnection and send offer to joining student
   const connectToViewer = useCallback(async (viewerPeerId: string) => {
     const ch = channelRef.current
     if (!ch) return
@@ -322,6 +388,7 @@ export function LiveRoomPage() {
   }, [getActiveHostVideoTrack, myPeerId])
 
   // 2. Setup Media (Host) & Realtime Channel (Host + Students)
+  // Depends ONLY on [accessState, isHost, myPeerId, sessionId] so screen/mic/cam toggles stay live!
   useEffect(() => {
     if (accessState !== 'allowed' || !supabase || !sessionId) return
     const db = supabase
@@ -342,13 +409,13 @@ export function LiveRoomPage() {
             })
             if (!active) { camStream.getTracks().forEach(t => t.stop()); return }
             camStreamRef.current = camStream
-            if (localVideoRef.current) {
-              localVideoRef.current.srcObject = camStream
-              void localVideoRef.current.play().catch(() => undefined)
+            if (localCamVideoRef.current) {
+              localCamVideoRef.current.srcObject = camStream
+              void localCamVideoRef.current.play().catch(() => undefined)
             }
           } catch {
             setCamOn(false)
-            notices.push('Camera unavailable or blocked — you can still share your screen.')
+            notices.push('Camera unavailable — you can still share your screen.')
           }
 
           try {
@@ -371,6 +438,7 @@ export function LiveRoomPage() {
         micGain.gain.value = micStream ? 1 : 0
         const sysGain = audioCtx.createGain()
         sysGain.gain.value = 1
+        sysGain.connect(dest)
 
         if (micStream && micStream.getAudioTracks().length > 0) {
           audioCtx.createMediaStreamSource(micStream).connect(micGain).connect(dest)
@@ -455,7 +523,6 @@ export function LiveRoomPage() {
           }
         })
       } else {
-        // Student Viewer signaling listeners
         channel.on('broadcast', { event: 'host-ready' }, () => {
           void channel.send({
             type: 'broadcast',
@@ -476,21 +543,16 @@ export function LiveRoomPage() {
           viewerIceQueueRef.current = []
 
           const remoteStream = new MediaStream()
-          remoteStreamRef.current = remoteStream
 
           pc.ontrack = (event) => {
             remoteStream.addTrack(event.track)
             if (event.track.kind === 'video') {
               setHasRemoteVideo(true)
-              event.track.onmute = () => {
-                // Keep UI responsive when instructor stops camera/screen
-              }
             }
             const vid = remoteVideoRef.current
             if (vid) {
               vid.srcObject = remoteStream
               vid.play().catch(() => {
-                // Browser blocked unmuted autoplay -> fallback muted + ask 1 tap for audio
                 vid.muted = true
                 setNeedsAudioTap(true)
                 void vid.play().catch(() => undefined)
@@ -596,7 +658,6 @@ export function LiveRoomPage() {
       setCamOn(false)
       if (!presenting) {
         await replaceVideoForAllPeers(null)
-        if (localVideoRef.current) localVideoRef.current.srcObject = null
       }
       trackPresence({ camOn: false })
       return
@@ -618,11 +679,11 @@ export function LiveRoomPage() {
     }
 
     setCamOn(true)
+    if (localCamVideoRef.current && camStreamRef.current) {
+      localCamVideoRef.current.srcObject = camStreamRef.current
+      void localCamVideoRef.current.play().catch(() => undefined)
+    }
     if (!presenting && camStreamRef.current) {
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = camStreamRef.current
-        void localVideoRef.current.play().catch(() => undefined)
-      }
       await replaceVideoForAllPeers(camStreamRef.current.getVideoTracks()[0] || null)
     }
     trackPresence({ camOn: true })
@@ -635,19 +696,17 @@ export function LiveRoomPage() {
       sysSourceRef.current.disconnect()
       sysSourceRef.current = null
     }
+    if (localScreenVideoRef.current) {
+      localScreenVideoRef.current.srcObject = null
+    }
     setPresenting(false)
-    if (camOn && camStreamRef.current) {
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = camStreamRef.current
-        void localVideoRef.current.play().catch(() => undefined)
-      }
+    if (mediaStateRef.current.camOn && camStreamRef.current) {
       await replaceVideoForAllPeers(camStreamRef.current.getVideoTracks()[0] || null)
     } else {
-      if (localVideoRef.current) localVideoRef.current.srcObject = null
       await replaceVideoForAllPeers(null)
     }
     trackPresence({ presenting: false })
-  }, [camOn, replaceVideoForAllPeers, trackPresence])
+  }, [replaceVideoForAllPeers, trackPresence])
 
   const toggleScreenShare = async () => {
     if (presenting) {
@@ -666,16 +725,15 @@ export function LiveRoomPage() {
       screenStreamRef.current = screenStream
       setPresenting(true)
 
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = screenStream
-        void localVideoRef.current.play().catch(() => undefined)
+      if (localScreenVideoRef.current) {
+        localScreenVideoRef.current.srcObject = screenStream
+        void localScreenVideoRef.current.play().catch(() => undefined)
       }
 
-      if (audioCtxRef.current && audioDestRef.current && sysGainRef.current && screenStream.getAudioTracks().length > 0) {
+      if (audioCtxRef.current && sysGainRef.current && screenStream.getAudioTracks().length > 0) {
         if (sysSourceRef.current) sysSourceRef.current.disconnect()
         const src = audioCtxRef.current.createMediaStreamSource(screenStream)
         src.connect(sysGainRef.current)
-        sysGainRef.current.connect(audioDestRef.current)
         sysSourceRef.current = src
       }
 
@@ -685,6 +743,180 @@ export function LiveRoomPage() {
       trackPresence({ presenting: true })
     } catch {
       // Cancelled screen picker
+    }
+  }
+
+  // Built-in Live Class Recording (Composites Screen + Corner Cam + Top-Right basicS. Watermark + Mixed Audio)
+  const drawRecordingFrame = useCallback(() => {
+    const canvas = recCanvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = canvas.width
+    const H = canvas.height
+    const cur = mediaStateRef.current
+    const screenVid = localScreenVideoRef.current
+    const camVid = localCamVideoRef.current
+
+    ctx.fillStyle = '#0f172a'
+    ctx.fillRect(0, 0, W, H)
+
+    const screenReady = cur.presenting && screenVid && screenVid.readyState >= 2 && screenVid.videoWidth > 0
+    const camReady = cur.camOn && camVid && camVid.readyState >= 2 && camVid.videoWidth > 0
+
+    if (screenReady) {
+      const scale = Math.min(W / screenVid.videoWidth, H / screenVid.videoHeight)
+      const dw = screenVid.videoWidth * scale
+      const dh = screenVid.videoHeight * scale
+      ctx.drawImage(screenVid, (W - dw) / 2, (H - dh) / 2, dw, dh)
+
+      // Small rounded instructor facecam PiP in bottom-right when presenting
+      if (camReady) {
+        const pipW = Math.round(W * 0.19)
+        const pipH = Math.round(pipW * 0.62)
+        const px = W - pipW - 22
+        const py = H - pipH - 22
+
+        ctx.save()
+        ctx.shadowColor = 'rgba(0,0,0,0.45)'
+        ctx.shadowBlur = 16
+        ctx.beginPath()
+        ctx.roundRect(px, py, pipW, pipH, 14)
+        ctx.fillStyle = '#0f172a'
+        ctx.fill()
+        ctx.clip()
+
+        const cScale = Math.max(pipW / camVid.videoWidth, pipH / camVid.videoHeight)
+        const cdw = camVid.videoWidth * cScale
+        const cdh = camVid.videoHeight * cScale
+        ctx.save()
+        ctx.translate(px + pipW / 2, py + pipH / 2)
+        ctx.scale(-1, 1)
+        ctx.drawImage(camVid, -cdw / 2, -cdh / 2, cdw, cdh)
+        ctx.restore()
+        ctx.restore()
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.roundRect(px, py, pipW, pipH, 14)
+        ctx.lineWidth = 2.5
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+        ctx.stroke()
+        ctx.restore()
+      }
+    } else if (camReady) {
+      const scale = Math.max(W / camVid.videoWidth, H / camVid.videoHeight)
+      const dw = camVid.videoWidth * scale
+      const dh = camVid.videoHeight * scale
+      ctx.save()
+      ctx.translate(W, 0)
+      ctx.scale(-1, 1)
+      ctx.drawImage(camVid, (W - dw) / 2, (H - dh) / 2, dw, dh)
+      ctx.restore()
+    } else {
+      ctx.fillStyle = '#e2e8f0'
+      ctx.font = '700 28px system-ui, -apple-system, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(session?.title || 'Live Class', W / 2, H / 2)
+    }
+
+    // Top-right corner basicS. watermark
+    ctx.save()
+    const wmMargin = 20
+    const badgeH = 38
+    const badgeW = 136
+    const bx = W - badgeW - wmMargin
+    const by = wmMargin
+
+    ctx.beginPath()
+    ctx.roundRect(bx, by, badgeW, badgeH, 10)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'
+    ctx.fill()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = 'rgba(20, 184, 166, 0.65)'
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.arc(bx + 17, by + badgeH / 2, 5, 0, Math.PI * 2)
+    ctx.fillStyle = '#14b8a6'
+    ctx.fill()
+
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '700 19px system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('basicS.', bx + 29, by + badgeH / 2 + 1)
+    ctx.restore()
+  }, [session?.title])
+
+  const startLiveRecording = () => {
+    const canvas = recCanvasRef.current
+    if (!canvas) return
+    canvas.width = 1280
+    canvas.height = 720
+    setSaveError('')
+    setSavedNotice('')
+
+    stopRecDrawLoop()
+    drawRecordingFrame()
+    try {
+      const blob = new Blob(['setInterval(() => postMessage(1), 33);'], { type: 'application/javascript' })
+      const url = URL.createObjectURL(blob)
+      const worker = new Worker(url)
+      URL.revokeObjectURL(url)
+      worker.onmessage = () => drawRecordingFrame()
+      recDrawWorkerRef.current = worker
+    } catch {
+      recDrawTimerRef.current = window.setInterval(drawRecordingFrame, 1000 / 30)
+    }
+
+    const canvasStream = canvas.captureStream(30)
+    const audioTracks = audioDestRef.current?.stream.getAudioTracks() || []
+    const combined = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks])
+
+    const preferredTypes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+    const mimeType = preferredTypes.find(t => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) || ''
+    const recorder = mimeType
+      ? new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 2_200_000 })
+      : new MediaRecorder(combined, { videoBitsPerSecond: 2_200_000 })
+
+    recChunksRef.current = []
+    recorder.ondataavailable = e => {
+      if (e.data.size > 0) recChunksRef.current.push(e.data)
+    }
+    recorder.onstop = () => {
+      stopRecDrawLoop()
+      const outBlob = new Blob(recChunksRef.current, { type: recorder.mimeType || 'video/webm' })
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      setRecordedBlob(outBlob)
+      setPreviewUrl(URL.createObjectURL(outBlob))
+      setIsRecording(false)
+      setRecPaused(false)
+    }
+
+    mediaRecorderRef.current = recorder
+    setRecSeconds(0)
+    setRecPaused(false)
+    setIsRecording(true)
+    recorder.start(1000)
+  }
+
+  const toggleRecordingPause = () => {
+    const rec = mediaRecorderRef.current
+    if (!rec) return
+    if (rec.state === 'recording') {
+      rec.pause()
+      setRecPaused(true)
+    } else if (rec.state === 'paused') {
+      rec.resume()
+      setRecPaused(false)
+    }
+  }
+
+  const stopLiveRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop()
     }
   }
 
@@ -743,16 +975,81 @@ export function LiveRoomPage() {
     void channelRef.current?.send({ type: 'broadcast', event: 'chat', payload: msg })
   }
 
-  const handleEndOrLeave = async () => {
-    if (isHost && supabase && session) {
+  const finalizeHostExit = async () => {
+    if (supabase && session) {
       await channelRef.current?.send({ type: 'broadcast', event: 'session-ended', payload: {} })
       await supabase.from('online_classes').update({ status: 'Completed' }).eq('id', session.id)
-      cleanupMediaAndPeers()
-      navigate('/go-live')
+    }
+    cleanupMediaAndPeers()
+    navigate('/online-class')
+  }
+
+  const handleEndOrLeave = async () => {
+    if (isHost && isRecording) {
+      setPendingEndAfterSave(true)
+      stopLiveRecording()
+      return
+    }
+    if (isHost) {
+      await finalizeHostExit()
       return
     }
     cleanupMediaAndPeers()
     navigate('/online-class')
+  }
+
+  const handleSaveRecording = async (e: FormEvent) => {
+    e.preventDefault()
+    const targetCourse = catalogCourses.find(c => c.id === saveCourseId)
+    if (!targetCourse) {
+      setSaveError('Select which course this recording belongs to.')
+      return
+    }
+    if (!saveLectureTitle.trim()) {
+      setSaveError('Enter a lecture title.')
+      return
+    }
+
+    setSavingRecording(true)
+    setSaveError('')
+    const res = await publishLectureRecording({
+      course: targetCourse,
+      existingUnitId: saveUnitId || undefined,
+      newUnitTitle: saveUnitId ? undefined : newUnitTitle,
+      lectureTitle: saveLectureTitle,
+      durationSeconds: recSeconds,
+      recordedBlob,
+      externalVideoUrl,
+    })
+
+    setSavingRecording(false)
+    if (res.error) {
+      setSaveError(res.error)
+      return
+    }
+
+    await refreshCatalog()
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setRecordedBlob(null)
+    setPreviewUrl(null)
+    setExternalVideoUrl('')
+    setNewUnitTitle('')
+    setSavedNotice(`Saved to ${targetCourse.code} · ${saveLectureTitle.trim()}!`)
+
+    if (pendingEndAfterSave) {
+      await finalizeHostExit()
+    }
+  }
+
+  const discardRecordedModal = async () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setRecordedBlob(null)
+    setPreviewUrl(null)
+    setExternalVideoUrl('')
+    setSaveError('')
+    if (pendingEndAfterSave) {
+      await finalizeHostExit()
+    }
   }
 
   // Gate views
@@ -806,7 +1103,7 @@ export function LiveRoomPage() {
             {session ? `"${session.title}" has ended.` : 'This live session has ended.'}
           </p>
           <Link to="/online-class" className={`${BUTTON_STYLES.primary} px-5 py-2.5 text-xs`}>
-            Back to Classes &amp; History
+            Back to Classes &amp; Recordings
           </Link>
         </div>
       </div>
@@ -826,15 +1123,20 @@ export function LiveRoomPage() {
   }
 
   const raisedHands = participants.filter(p => p.handRaised)
-  const hostOnline = participants.some(p => p.isHost)
+  const hostParticipant = participants.find(p => p.isHost)
+  const hostOnline = Boolean(hostParticipant)
+  const studentShouldShowRemoteVideo = hasRemoteVideo && (hostParticipant ? (hostParticipant.camOn || hostParticipant.presenting) : true)
+  const selectedSaveCourse = catalogCourses.find(c => c.id === saveCourseId)
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#202124] text-white select-none">
+      {/* Offscreen compositing canvas used when Host clicks Record */}
+      <canvas ref={recCanvasRef} className="pointer-events-none fixed -left-[9999px] top-0 opacity-0" aria-hidden="true" />
+
       {/* Main Area: Stage + Optional Right Drawer */}
       <div className="flex flex-1 min-h-0 p-3 sm:p-4 gap-4">
-        {/* Video Stage (Google Meet dark tile) */}
         <div className="relative flex-1 overflow-hidden rounded-2xl bg-[#18191b] border border-white/10 flex items-center justify-center">
-          {/* Top-left Live on basicS badge */}
+          {/* Top-left Live on basicS + Recording status */}
           <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#202124]/85 border border-white/15 px-3 py-1 text-xs font-bold">
               <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
@@ -848,9 +1150,15 @@ export function LiveRoomPage() {
                 Presenting your screen
               </span>
             )}
+            {isRecording && (
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow ${recPaused ? 'bg-amber-500 text-slate-950' : 'bg-rose-600 text-white'}`}>
+                <span className={`h-2 w-2 rounded-full ${recPaused ? 'bg-slate-950' : 'bg-white animate-pulse'}`} />
+                {recPaused ? `REC PAUSED ${formatDurationTimer(recSeconds)}` : `REC ${formatDurationTimer(recSeconds)}`}
+              </span>
+            )}
           </div>
 
-          {/* Top-right Hand Raised Toast / Connection status */}
+          {/* Top-right Watermark / Status / Raised Hands */}
           <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
             {!isHost && (
               <span className="rounded-full bg-[#202124]/85 border border-white/10 px-3 py-1 text-[11px] text-slate-300">
@@ -870,17 +1178,42 @@ export function LiveRoomPage() {
             </div>
           )}
 
-          {/* Video feed */}
+          {savedNotice && (
+            <div className="absolute top-16 right-4 z-10 inline-flex items-center gap-1.5 rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-white shadow">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {savedNotice}
+            </div>
+          )}
+
+          {/* Stage Video */}
           {isHost ? (
             <>
+              {/* Presented Screen (shown full stage whenever presenting is true) */}
               <video
-                ref={localVideoRef}
+                ref={localScreenVideoRef}
                 muted
                 playsInline
                 autoPlay
-                className={`h-full w-full ${presenting ? 'object-contain' : 'object-cover scale-x-[-1]'} ${(camOn || presenting) ? 'block' : 'hidden'}`}
+                className={`h-full w-full object-contain ${presenting ? 'block' : 'hidden'}`}
               />
-              {!camOn && !presenting && (
+
+              {/* Instructor Camera: full stage when not presenting; floating self-view PiP card when presenting! */}
+              <video
+                ref={localCamVideoRef}
+                muted
+                playsInline
+                autoPlay
+                className={
+                  presenting
+                    ? camOn
+                      ? 'absolute bottom-4 right-4 z-20 h-28 w-44 sm:h-36 sm:w-56 rounded-xl border-2 border-white/80 object-cover scale-x-[-1] shadow-2xl bg-black'
+                      : 'hidden'
+                    : camOn
+                      ? 'h-full w-full object-cover scale-x-[-1]'
+                      : 'hidden'
+                }
+              />
+
+              {!presenting && !camOn && (
                 <div className="flex flex-col items-center gap-3 text-center">
                   <div className="flex h-24 w-24 items-center justify-center rounded-full bg-teal text-3xl font-bold text-white">
                     {(user.name || 'I').charAt(0).toUpperCase()}
@@ -895,16 +1228,16 @@ export function LiveRoomPage() {
                 ref={remoteVideoRef}
                 playsInline
                 autoPlay
-                className={`h-full w-full object-contain ${hasRemoteVideo ? 'block' : 'hidden'}`}
+                className={`h-full w-full object-contain ${studentShouldShowRemoteVideo ? 'block' : 'hidden'}`}
               />
-              {!hasRemoteVideo && (
+              {!studentShouldShowRemoteVideo && (
                 <div className="flex flex-col items-center gap-3 text-center px-4">
                   <div className="flex h-24 w-24 items-center justify-center rounded-full bg-teal text-3xl font-bold text-white">
                     {session.instructor.charAt(0).toUpperCase()}
                   </div>
                   <p className="text-sm font-semibold">{session.instructor}</p>
                   <p className="text-xs text-slate-400">
-                    {hostOnline ? 'Connected — waiting for video/screen share…' : 'Waiting for instructor to join the room…'}
+                    {hostOnline ? 'Instructor camera is off' : 'Waiting for instructor to join the room…'}
                   </p>
                 </div>
               )}
@@ -1022,7 +1355,6 @@ export function LiveRoomPage() {
 
       {/* Google Meet-style Bottom Control Bar */}
       <footer className="relative flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-        {/* Left: Time + Title + Course */}
         <div className="hidden sm:flex items-center gap-2.5 text-sm min-w-0 max-w-xs">
           <span className="font-semibold text-slate-200">{clockText}</span>
           <span className="text-slate-500">|</span>
@@ -1031,7 +1363,6 @@ export function LiveRoomPage() {
           </span>
         </div>
 
-        {/* Center: Circular Meet Controls */}
         <div className="relative flex items-center justify-center gap-2.5 mx-auto sm:mx-0">
           {showReactions && (
             <div className="absolute -top-14 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-[#3c4043] px-3 py-1.5 shadow-xl border border-white/10">
@@ -1082,6 +1413,38 @@ export function LiveRoomPage() {
               >
                 {presenting ? <MonitorOff className="h-5 w-5" /> : <Monitor className="h-5 w-5" />}
               </button>
+
+              {!isRecording ? (
+                <button
+                  type="button"
+                  title="Record this live lecture"
+                  onClick={startLiveRecording}
+                  className="flex h-11 items-center gap-1.5 rounded-full bg-[#3c4043] hover:bg-[#4d5156] px-4 text-xs font-bold text-white cursor-pointer"
+                >
+                  <CircleDot className="h-4 w-4 text-rose-400" />
+                  <span className="hidden md:inline">Record</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    title={recPaused ? 'Resume recording' : 'Pause recording'}
+                    onClick={toggleRecordingPause}
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer"
+                  >
+                    {recPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    title="Stop recording & save to course"
+                    onClick={stopLiveRecording}
+                    className="flex h-11 items-center gap-1.5 rounded-full bg-rose-600 hover:bg-rose-700 px-3.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    <span className="hidden md:inline">Stop Rec</span>
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>
@@ -1129,7 +1492,6 @@ export function LiveRoomPage() {
           </button>
         </div>
 
-        {/* Right: People + Chat toggles */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -1163,6 +1525,127 @@ export function LiveRoomPage() {
           </button>
         </div>
       </footer>
+
+      {/* Post-Class / Recording Preview & Upload to Exact Course + Unit/Chapter + Lecture */}
+      {isHost && recordedBlob && previewUrl && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 p-4 overflow-y-auto">
+          <form
+            onSubmit={(e) => void handleSaveRecording(e)}
+            className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#292a2d] p-5 text-white space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold">Preview &amp; Save Live Recording</h2>
+                <p className="text-xs text-slate-300">
+                  Duration: {formatDurationTimer(recSeconds)} &bull; Size: {formatBytes(recordedBlob.size)}
+                </p>
+              </div>
+              <a
+                href={previewUrl}
+                download={`basicS-live-${session.subject_code}.${getMediaFileExtension(recordedBlob)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-semibold hover:border-teal"
+              >
+                <Download className="h-3.5 w-3.5 text-teal" /> Download Copy
+              </a>
+            </div>
+
+            <video controls src={previewUrl} className="aspect-video w-full rounded-xl bg-black" />
+
+            {saveError && (
+              <div role="alert" className="rounded-lg border border-rose-400/50 bg-rose-950/60 p-3 text-xs text-rose-200">
+                {saveError}
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-200">
+                Course *
+                <select
+                  required
+                  value={saveCourseId}
+                  onChange={e => { setSaveCourseId(e.target.value); setSaveUnitId('') }}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#202124] px-3 py-2 text-xs text-white"
+                >
+                  <option value="">Choose course…</option>
+                  {catalogCourses.map(c => (
+                    <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-200">
+                Unit / Chapter
+                <select
+                  value={saveUnitId}
+                  onChange={e => setSaveUnitId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#202124] px-3 py-2 text-xs text-white"
+                >
+                  <option value="">+ Create New Unit / Chapter</option>
+                  {(selectedSaveCourse?.units || []).map(u => (
+                    <option key={u.id} value={u.id}>
+                      Unit {u.unitNumber}: {u.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {!saveUnitId && (
+              <label className="block text-xs font-semibold text-slate-200">
+                New Unit / Chapter Name
+                <input
+                  type="text"
+                  placeholder="e.g. Stress Transformation & Mohr Circle"
+                  value={newUnitTitle}
+                  onChange={e => setNewUnitTitle(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#202124] px-3 py-2 text-xs text-white"
+                />
+              </label>
+            )}
+
+            <label className="block text-xs font-semibold text-slate-200">
+              Lecture Title *
+              <input
+                type="text"
+                required
+                value={saveLectureTitle}
+                onChange={e => setSaveLectureTitle(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-[#202124] px-3 py-2 text-xs text-white"
+              />
+            </label>
+
+            {recordedBlob.size > 48 * 1024 * 1024 && (
+              <label className="block text-xs font-semibold text-amber-300">
+                Over ~50 MB Free Plan Limit — optionally paste YouTube/Drive URL after downloading:
+                <input
+                  type="url"
+                  placeholder="https://youtube.com/... or https://drive.google.com/..."
+                  value={externalVideoUrl}
+                  onChange={e => setExternalVideoUrl(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#202124] px-3 py-2 text-xs text-white"
+                />
+              </label>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => void discardRecordedModal()}
+                className="rounded-lg border border-white/20 px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+              >
+                {pendingEndAfterSave ? 'Discard & End Class' : 'Discard'}
+              </button>
+              <button
+                type="submit"
+                disabled={savingRecording}
+                className={`${BUTTON_STYLES.primary} px-5 py-2 text-xs font-bold disabled:opacity-50`}
+              >
+                {savingRecording ? 'Saving Recording…' : 'Save Recording to Course'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }
