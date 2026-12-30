@@ -20,6 +20,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { AdminContentPage } from './pages/AdminContentPage'
 import { AdminLoginPage } from './pages/AdminLoginPage'
 import { GoLivePage } from './pages/GoLivePage'
+import { LiveRoomPage } from './pages/LiveRoomPage'
 import { RecordLecturePage } from './pages/RecordLecturePage'
 
 export default function App() {
@@ -35,6 +36,7 @@ export default function App() {
               <Route path="/courses/:subjectId" element={<SubjectDetailPage />} />
               <Route path="/online-class" element={<OnlineClassPage />} />
               <Route path="/go-live" element={<GoLivePage />} />
+              <Route path="/live/:sessionId" element={<LiveRoomPage />} />
               <Route path="/record-lecture" element={<RecordLecturePage />} />
               <Route path="/take-tests" element={<TakeTestsPage />} />
               <Route path="/admin" element={<AdminContentPage />} />

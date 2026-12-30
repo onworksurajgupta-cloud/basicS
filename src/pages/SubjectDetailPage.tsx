@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Plus,
   X,
+  Radio,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { BUTTON_STYLES } from '../theme/tokens'
@@ -47,6 +48,7 @@ export function SubjectDetailPage() {
   const [activeMaterial, setActiveMaterial] = useState<{ id: string; title: string; url: string } | null>(null)
   const [activeLectureVideo, setActiveLectureVideo] = useState<{ title: string; url: string } | null>(null)
   const [lectureVideoError, setLectureVideoError] = useState('')
+  const [liveClass, setLiveClass] = useState<{ id: string; title: string; class_time: string; google_meet_url: string | null } | null>(null)
   const [materialProgress, setMaterialProgress] = useState<
     Record<
       string,
@@ -91,6 +93,25 @@ export function SubjectDetailPage() {
     )
   }
   useEffect(()=>{void refreshMaterialProgress()},[user.id,isAuthenticated])
+
+  useEffect(() => {
+    if (!supabase || !subjectId) return
+    let active = true
+    void (async () => {
+      const db = supabase
+      if (!db) return
+      const { data } = await db
+        .from('online_classes')
+        .select('id,title,class_time,google_meet_url')
+        .eq('course_id', subjectId)
+        .eq('status', 'Live Now')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (active) setLiveClass((data as typeof liveClass) || null)
+    })()
+    return () => { active = false }
+  }, [subjectId])
 
   const handleOutcomeSaved = (materialId: string, outcome: string) => {
     setMaterialProgress(prev => ({
@@ -255,6 +276,32 @@ export function SubjectDetailPage() {
               <AlertCircle className="w-4 h-4 shrink-0" />
             )}
             <span>{enrollMessage.text}</span>
+          </div>
+        )}
+
+        {liveClass && (
+          <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50/70 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-rose-600">
+                <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse" />
+                <span>LIVE ON basicS NOW</span>
+                <span className="text-slate-400">&bull; {liveClass.class_time}</span>
+              </div>
+              <p className="text-sm font-bold text-navy dark:text-canvas">{liveClass.title}</p>
+            </div>
+            {isAdminView || isEnrolled ? (
+              <Link
+                to={liveClass.google_meet_url?.startsWith('/live/') ? liveClass.google_meet_url : `/live/${liveClass.id}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 shrink-0"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>Join Live Class</span>
+              </Link>
+            ) : (
+              <span className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                Enroll above to join this live class
+              </span>
+            )}
           </div>
         )}
 

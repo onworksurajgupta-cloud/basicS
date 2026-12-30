@@ -8,6 +8,7 @@ import { formatUploadDateTime } from '../services/performanceService'
 
 type ClassRow = {
   id: string
+  course_id: string | null
   title: string
   subject: string
   subject_code: string
@@ -27,7 +28,7 @@ type RecordingRow = {
 }
 
 export function OnlineClassPage() {
-  const { role, user, isAuthenticated, isAdminAccount } = useDashboard()
+  const { role, user, isAuthenticated, isAdminAccount, enrollments } = useDashboard()
   const isAdminView = role === 'admin'
   const [classes, setClasses] = useState<ClassRow[]>([])
   const [recordings, setRecordings] = useState<RecordingRow[]>([])
@@ -59,7 +60,7 @@ export function OnlineClassPage() {
     let active = true
     void (async () => {
       const [classResult, recordingResult] = await Promise.all([
-        supabase.from('online_classes').select('id,title,subject,subject_code,instructor,class_date,class_time,status,google_meet_url,description').order('class_date', { ascending: false }),
+        supabase.from('online_classes').select('id,course_id,title,subject,subject_code,instructor,class_date,class_time,status,google_meet_url,description').order('class_date', { ascending: false }),
         supabase.from('lectures').select('id,title,duration,video_url,created_at').not('video_url', 'is', null).order('created_at', { ascending: false }),
       ])
       if (!active) return
@@ -200,7 +201,24 @@ export function OnlineClassPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                    {cls.google_meet_url && (
+                    {cls.google_meet_url && cls.google_meet_url.startsWith('/live/') ? (
+                      isAdminView || !cls.course_id || enrollments.some(e => e.courseId === cls.course_id) ? (
+                        <Link
+                          to={cls.google_meet_url}
+                          onClick={() => void markAttended(cls)}
+                          className={`${isLive ? 'bg-rose-600 text-white hover:bg-rose-700 rounded-lg' : BUTTON_STYLES.secondary} inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-xs font-semibold`}
+                        >
+                          <Radio className="h-4 w-4" />{isLive ? 'Join Live on basicS' : 'Open Room'}
+                        </Link>
+                      ) : (
+                        <Link
+                          to={`/courses/${cls.course_id}`}
+                          className={`${BUTTON_STYLES.secondary} inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-xs font-semibold`}
+                        >
+                          Enroll in {cls.subject_code} to Join
+                        </Link>
+                      )
+                    ) : cls.google_meet_url && (
                       <a
                         href={cls.google_meet_url}
                         target="_blank"

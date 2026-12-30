@@ -1,30 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import {
-  Radio,
-  Video,
-  Monitor,
-  MonitorOff,
-  VideoOff,
-  ExternalLink,
-  CheckCircle2,
-  Trash2,
-  Sparkles,
-  StopCircle,
-  Square,
-} from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Radio, StopCircle, Trash2, Plus, ArrowRight } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { supabase } from '../services/supabaseClient'
 import { BUTTON_STYLES } from '../theme/tokens'
 
-type OnlineClassRow = {
+type ActiveClassRow = {
   id: string
   course_id: string | null
   title: string
   subject: string
   subject_code: string
-  instructor: string
-  class_date: string
   class_time: string
   status: 'Live Now' | 'Scheduled' | 'Completed'
   google_meet_url: string | null
@@ -32,48 +18,28 @@ type OnlineClassRow = {
 
 export function GoLivePage() {
   const { isAuthenticated, role, authLoading, user, catalogCourses } = useDashboard()
+  const navigate = useNavigate()
+
   const [courseId, setCourseId] = useState('')
   const [title, setTitle] = useState('')
-  const [meetUrl, setMeetUrl] = useState('')
-  const [sessions, setSessions] = useState<OnlineClassRow[]>([])
+  const [activeSessions, setActiveSessions] = useState<ActiveClassRow[]>([])
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  const [embeddedRoomId, setEmbeddedRoomId] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState('')
 
-  // Live Studio (Share Screen + Camera preview)
-  const [studioMode, setStudioMode] = useState<'none' | 'screen' | 'camera'>('none')
-  const [studioError, setStudioError] = useState('')
-  const studioVideoRef = useRef<HTMLVideoElement>(null)
-  const studioStreamRef = useRef<MediaStream | null>(null)
-
-  const stopStudio = useCallback(() => {
-    if (studioStreamRef.current) {
-      studioStreamRef.current.getTracks().forEach(t => t.stop())
-      studioStreamRef.current = null
-    }
-    if (studioVideoRef.current) {
-      studioVideoRef.current.srcObject = null
-    }
-    setStudioMode('none')
-  }, [])
-
-  const loadSessions = useCallback(async () => {
+  const loadActiveSessions = useCallback(async () => {
     if (!supabase) return
     const { data, error } = await supabase
       .from('online_classes')
-      .select('id,course_id,title,subject,subject_code,instructor,class_date,class_time,status,google_meet_url')
+      .select('id,course_id,title,subject,subject_code,class_time,status,google_meet_url')
+      .eq('status', 'Live Now')
       .order('created_at', { ascending: false })
-    if (error) setMessage(error.message)
-    if (data) setSessions(data as OnlineClassRow[])
+    if (error) setErrorMsg(error.message)
+    if (data) setActiveSessions(data as ActiveClassRow[])
   }, [])
 
   useEffect(() => {
-    void loadSessions()
-  }, [loadSessions])
-
-  useEffect(() => {
-    return () => stopStudio()
-  }, [stopStudio])
+    void loadActiveSessions()
+  }, [loadActiveSessions])
 
   if (authLoading) return <div className="p-8 text-slate-500">Loading…</div>
   if (!isAuthenticated || role !== 'admin') {
@@ -88,363 +54,186 @@ export function GoLivePage() {
     )
   }
 
-  const startStudioSource = async (mode: 'screen' | 'camera') => {
-    setStudioError('')
-    stopStudio()
-    if (!navigator.mediaDevices) {
-      setStudioError('Media devices are not supported in this browser.')
-      return
-    }
-    try {
-      let stream: MediaStream
-      if (mode === 'screen') {
-        if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-          setStudioError('Screen sharing is not supported in this browser.')
-          return
-        }
-        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
-      } else {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-      }
-      studioStreamRef.current = stream
-      if (studioVideoRef.current) {
-        studioVideoRef.current.srcObject = stream
-        void studioVideoRef.current.play()
-      }
-      setStudioMode(mode)
-
-      const track = stream.getVideoTracks()[0]
-      if (track) {
-        track.onended = () => stopStudio()
-      }
-    } catch (err) {
-      setStudioError(err instanceof Error ? err.message : 'Could not start screen/camera share.')
-    }
-  }
-
-  const generateInstantRoom = () => {
-    const slug = `basicS-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36).slice(-4)}`
-    setMeetUrl(`https://meet.jit.si/${slug}`)
-  }
-
   const handleGoLive = async (e: FormEvent) => {
     e.preventDefault()
     if (!supabase) {
-      setMessage('Connect Supabase before going live.')
+      setErrorMsg('Connect Supabase before going live.')
       return
     }
-    if (!title.trim()) return
-
-    const finalUrl = meetUrl.trim() || `https://meet.jit.si/basicS-${Date.now().toString(36)}`
     const selectedCourse = catalogCourses.find(c => c.id === courseId)
+    if (!selectedCourse || !title.trim()) {
+      setErrorMsg('Choose a course and enter a live lecture title.')
+      return
+    }
+
     const now = new Date()
-    const todayIso = now.toISOString().slice(0, 10)
-    const timeLabel = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const newId = `live-${crypto.randomUUID()}`
+    const roomPath = `/live/${newId}`
 
     setBusy(true)
-    setMessage('')
-    const newId = `live-${crypto.randomUUID()}`
+    setErrorMsg('')
+
     const { error } = await supabase.from('online_classes').insert({
       id: newId,
-      course_id: selectedCourse?.id || null,
+      course_id: selectedCourse.id,
       title: title.trim(),
-      subject: selectedCourse?.name || 'General Session',
-      subject_code: selectedCourse?.code || 'LIVE',
+      subject: selectedCourse.name,
+      subject_code: selectedCourse.code,
       instructor: user.name || 'Instructor',
-      class_date: todayIso,
-      class_time: `Started ${timeLabel}`,
+      class_date: now.toISOString().slice(0, 10),
+      class_time: `Started ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
       status: 'Live Now',
-      google_meet_url: finalUrl,
+      google_meet_url: roomPath,
     })
-    setBusy(false)
 
+    setBusy(false)
     if (error) {
-      setMessage(error.message)
+      setErrorMsg(error.message)
       return
     }
 
-    setTitle('')
-    setMeetUrl(finalUrl)
-    setEmbeddedRoomId(newId)
-    setMessage('You are LIVE now! Open the room below to share your screen & camera with students.')
-    await loadSessions()
+    navigate(roomPath)
   }
 
   const endLiveSession = async (id: string) => {
     if (!supabase) return
-    const { error } = await supabase
-      .from('online_classes')
-      .update({ status: 'Completed' })
-      .eq('id', id)
+    const { error } = await supabase.from('online_classes').update({ status: 'Completed' }).eq('id', id)
     if (error) {
-      setMessage(error.message)
+      setErrorMsg(error.message)
       return
     }
-    if (embeddedRoomId === id) setEmbeddedRoomId(null)
-    setMessage('Live session marked as completed and moved to History.')
-    await loadSessions()
+    await loadActiveSessions()
   }
 
   const deleteSession = async (id: string) => {
     if (!supabase) return
     const { error } = await supabase.from('online_classes').delete().eq('id', id)
     if (error) {
-      setMessage(error.message)
+      setErrorMsg(error.message)
       return
     }
-    if (embeddedRoomId === id) setEmbeddedRoomId(null)
-    await loadSessions()
+    await loadActiveSessions()
   }
 
-  const activeLive = sessions.filter(s => s.status === 'Live Now')
-
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-      <header className="border-b border-slate-200 pb-4 dark:border-navy-light/40">
-        <p className="text-xs font-bold uppercase tracking-widest text-rose-500 flex items-center gap-1.5">
-          <Radio className="h-3.5 w-3.5" /> Direct Go Live
+    <main className="mx-auto max-w-xl space-y-6 px-4 py-10 sm:px-6">
+      <header className="space-y-1">
+        <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-rose-500">
+          <Radio className="h-3.5 w-3.5" /> Live on basicS
         </p>
-        <h1 className="mt-1 text-2xl font-bold text-navy dark:text-canvas sm:text-3xl">
-          Go Live in 1 Click
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Start a live class, share your screen or camera, and let enrolled students join immediately.
+        <h1 className="text-2xl font-bold text-navy dark:text-canvas sm:text-3xl">Go Live</h1>
+        <p className="text-sm text-slate-500">
+          Pick the course and live lecture title. Only students enrolled in that course can join.
         </p>
       </header>
 
-      {message && (
-        <div role="status" className="flex items-center justify-between gap-2 rounded-xl border border-teal/30 bg-teal/10 p-3 text-sm text-navy dark:text-canvas">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-teal shrink-0" />
-            {message}
-          </span>
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">
+          {errorMsg}
         </div>
       )}
 
-      {/* Simple 3-field Go Live Form */}
-      <form onSubmit={(e) => void handleGoLive(e)} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-navy-light dark:bg-navy-card">
-        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-          Course (optional)
-          <select
-            value={courseId}
-            onChange={e => setCourseId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
-          >
-            <option value="">General Live Session (all students)</option>
-            {catalogCourses.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.code} · {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-          Class Title *
-          <input
-            type="text"
-            required
-            placeholder="e.g. Unit 1 Live Class & Doubts"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
-          />
-        </label>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Live Video Room Link (auto-created if blank)
-            </label>
-            <button
-              type="button"
-              onClick={generateInstantRoom}
-              className="inline-flex items-center gap-1 text-xs font-bold text-teal hover:underline cursor-pointer"
+      {catalogCourses.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-amber-300 bg-amber-50 p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-amber-900">
+            Create a course first so you can go live inside it.
+          </p>
+          <Link to="/admin?tab=courses" className={`${BUTTON_STYLES.primary} px-4 py-2 text-xs gap-1.5`}>
+            <Plus className="h-3.5 w-3.5" /> Add a Course
+          </Link>
+        </section>
+      ) : (
+        <form onSubmit={(e) => void handleGoLive(e)} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-navy-light dark:bg-navy-card">
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            Course *
+            <select
+              required
+              value={courseId}
+              onChange={e => setCourseId(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Create Instant Room
-            </button>
-          </div>
-          <input
-            type="url"
-            placeholder="https://meet.google.com/... or leave blank for Instant Room"
-            value={meetUrl}
-            onChange={e => setMeetUrl(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
-          />
-        </div>
+              <option value="">Select course…</option>
+              {catalogCourses.map(c => (
+                <option key={c.id} value={c.id}>
+                  {c.code} · {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <div className="flex flex-wrap items-center gap-3">
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            Live Lecture Title *
+            <input
+              type="text"
+              required
+              placeholder="e.g. Unit 1 Live Class & Doubts"
+              value={title}
+              onChange={e => setTitle(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-navy focus:border-teal focus:outline-none dark:border-navy-light dark:bg-navy dark:text-canvas"
+            />
+          </label>
+
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
           >
             <Radio className="h-4 w-4" />
-            <span>{busy ? 'Starting…' : 'Go Live Now'}</span>
+            <span>{busy ? 'Starting Live Classroom…' : 'Go Live'}</span>
           </button>
+        </form>
+      )}
 
-          <Link
-            to="/record-lecture"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-navy hover:border-teal dark:border-navy-light dark:text-canvas"
-          >
-            <Video className="h-4 w-4 text-teal" />
-            <span>Record &amp; Post Lecture</span>
-          </Link>
-        </div>
-      </form>
-
-      {/* Studio: Share Screen / Camera Preview */}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-navy dark:text-canvas">Screen Share &amp; Camera Preview</h2>
-            <p className="text-xs text-slate-500">Test your screen share or camera before/during class.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {studioMode !== 'screen' ? (
-              <button
-                type="button"
-                onClick={() => void startStudioSource('screen')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-dark cursor-pointer"
-              >
-                <Monitor className="h-3.5 w-3.5" /> Share Screen
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopStudio}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-              >
-                <MonitorOff className="h-3.5 w-3.5" /> Stop Screen Share
-              </button>
-            )}
-
-            {studioMode !== 'camera' ? (
-              <button
-                type="button"
-                onClick={() => void startStudioSource('camera')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-navy hover:border-teal dark:border-navy-light dark:text-canvas cursor-pointer"
-              >
-                <Video className="h-3.5 w-3.5 text-teal" /> Test Camera
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopStudio}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-              >
-                <VideoOff className="h-3.5 w-3.5" /> Stop Camera
-              </button>
-            )}
-          </div>
-        </div>
-
-        {studioError && (
-          <p className="text-xs text-rose-600">{studioError}</p>
-        )}
-
-        {studioMode !== 'none' && (
-          <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
-            <video ref={studioVideoRef} muted playsInline className="h-full w-full object-contain" />
-            <span className="absolute top-3 left-3 rounded-full bg-teal px-2.5 py-0.5 text-[11px] font-bold text-white">
-              {studioMode === 'screen' ? 'Sharing Screen Preview' : 'Camera Preview'}
-            </span>
-          </div>
-        )}
-      </section>
-
-      {/* Active Live Sessions */}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-navy dark:text-canvas">
-            Active Live Sessions ({activeLive.length})
+      {activeSessions.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-navy-light dark:bg-navy-card">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Currently Live ({activeSessions.length})
           </h2>
-          <Link to="/online-class" className="text-xs font-semibold text-teal hover:underline">
-            View History &rarr;
-          </Link>
-        </div>
-
-        {activeLive.length === 0 ? (
-          <p className="text-xs text-slate-500">No active live class right now.</p>
-        ) : (
-          <div className="space-y-4">
-            {activeLive.map(session => (
+          <div className="space-y-2.5">
+            {activeSessions.map(session => (
               <div
                 key={session.id}
-                className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/40 p-4 dark:border-rose-900/40 dark:bg-rose-950/10"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 dark:border-rose-900/40 dark:bg-rose-950/10"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                        LIVE NOW
-                      </span>
-                      <span className="font-bold text-teal">{session.subject_code}</span>
-                      <span className="text-slate-400">{session.class_time}</span>
-                    </div>
-                    <div className="mt-1 text-sm font-bold text-navy dark:text-canvas">{session.title}</div>
+                <div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">LIVE</span>
+                    <span className="font-bold text-teal">{session.subject_code}</span>
+                    <span className="text-slate-400">{session.class_time}</span>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {session.google_meet_url && (
-                      <>
-                        <a
-                          href={session.google_meet_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`${BUTTON_STYLES.primary} px-3.5 py-2 text-xs gap-1.5`}
-                        >
-                          <Monitor className="h-3.5 w-3.5" />
-                          <span>Open Live Room</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => setEmbeddedRoomId(prev => (prev === session.id ? null : session.id))}
-                          className="inline-flex items-center gap-1 rounded-lg border border-teal/40 bg-white px-3 py-2 text-xs font-bold text-teal hover:bg-teal/5 cursor-pointer"
-                        >
-                          {embeddedRoomId === session.id ? <Square className="h-3 w-3" /> : <Video className="h-3.5 w-3.5" />}
-                          <span>{embeddedRoomId === session.id ? 'Hide Room' : 'Embed Here'}</span>
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void endLiveSession(session.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-navy hover:border-rose-400 cursor-pointer"
-                    >
-                      <StopCircle className="h-3.5 w-3.5 text-rose-500" />
-                      <span>End Class</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${session.title}`}
-                      onClick={() => void deleteSession(session.id)}
-                      className="rounded p-1.5 text-rose-500 hover:bg-rose-100 cursor-pointer"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                  <div className="mt-1 text-sm font-bold text-navy dark:text-canvas">{session.title}</div>
                 </div>
 
-                {embeddedRoomId === session.id && session.google_meet_url && (
-                  <div className="space-y-1.5">
-                    <iframe
-                      src={session.google_meet_url}
-                      title={session.title}
-                      allow="camera; microphone; display-capture; fullscreen; clipboard-write"
-                      className="h-[460px] w-full rounded-xl border border-slate-200 bg-black"
-                    />
-                    <p className="text-[11px] text-slate-500">
-                      Use the room&apos;s toolbar to share your screen &amp; camera. If the host site blocks embedding, use <strong>Open Live Room</strong>.
-                    </p>
-                  </div>
-                )}
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={session.google_meet_url?.startsWith('/live/') ? session.google_meet_url : `/live/${session.id}`}
+                    className={`${BUTTON_STYLES.primary} px-3 py-1.5 text-xs gap-1`}
+                  >
+                    <span>Open Room</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void endLiveSession(session.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-navy hover:border-rose-400 cursor-pointer"
+                  >
+                    <StopCircle className="h-3.5 w-3.5 text-rose-500" />
+                    <span>End</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${session.title}`}
+                    onClick={() => void deleteSession(session.id)}
+                    className="rounded p-1.5 text-rose-500 hover:bg-rose-100 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
     </main>
   )
 }
