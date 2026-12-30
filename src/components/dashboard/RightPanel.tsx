@@ -319,15 +319,26 @@ export function RightPanel({ mobileOpen, onCloseMobile }: RightPanelProps) {
                 <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                   <span>{cls.time}</span>
                   {cls.locationOrUrl && (
-                    <a
-                      href={cls.locationOrUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-teal font-bold hover:underline inline-flex items-center gap-1"
-                    >
-                      <Video className="w-3 h-3" />
-                      <span>Join Meet</span>
-                    </a>
+                    cls.locationOrUrl.startsWith('/') ? (
+                      <Link
+                        to={cls.locationOrUrl}
+                        onClick={onCloseMobile}
+                        className={`font-bold hover:underline inline-flex items-center gap-1 ${cls.classStatus === 'Live Now' ? 'text-rose-500' : 'text-teal'}`}
+                      >
+                        <Video className="w-3 h-3" />
+                        <span>{cls.classStatus === 'Live Now' ? 'Join Live' : 'Open Room'}</span>
+                      </Link>
+                    ) : (
+                      <a
+                        href={cls.locationOrUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-teal font-bold hover:underline inline-flex items-center gap-1"
+                      >
+                        <Video className="w-3 h-3" />
+                        <span>Join Meet</span>
+                      </a>
+                    )
                   )}
                 </div>
               </div>

@@ -4,11 +4,13 @@ import {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   type ReactNode,
 } from 'react'
 import type {
   UserRole,
   UserProfile,
+  OnlineClassItem,
   CalendarEventItem,
   NotificationItem,
   EnrollmentItem,
@@ -56,6 +58,8 @@ interface DashboardContextType {
   toggleSidebar: () => void
   selectedDate: string
   setSelectedDate: (date: string) => void
+  liveClasses: OnlineClassItem[]
+  refreshLiveClasses: () => Promise<void>
   events: CalendarEventItem[]
   addEvent: (event: Omit<CalendarEventItem, 'id'>) => void
   updateEvent: (id: string, updated: Partial<CalendarEventItem>) => void
@@ -103,7 +107,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString)
-  const [events, setEvents] = useState<CalendarEventItem[]>(() => {
+  const [liveClasses, setLiveClasses] = useState<OnlineClassItem[]>([])
+  const [localEvents, setLocalEvents] = useState<CalendarEventItem[]>(() => {
     try {
       // Drop the old bundled demo schedule once and start the user's calendar empty.
       localStorage.removeItem('basics_calendar_events')
@@ -142,7 +147,42 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     await loadEnrollmentsForUser(authProfile.id)
   }, [authProfile, loadEnrollmentsForUser])
 
-  // Load public course catalog on mount
+  const refreshLiveClasses = useCallback(async () => {
+    if (!supabase) return
+    const { data, error } = await supabase
+      .from('online_classes')
+      .select('id,course_id,title,subject,subject_code,instructor,class_date,class_time,status,google_meet_url')
+      .in('status', ['Live Now', 'Scheduled'])
+      .order('class_date', { ascending: true })
+    if (error || !data) return
+    setLiveClasses(
+      (data as {
+        id: string
+        course_id: string | null
+        title: string
+        subject: string
+        subject_code: string
+        instructor: string
+        class_date: string
+        class_time: string
+        status: 'Live Now' | 'Scheduled' | 'Completed'
+        google_meet_url: string | null
+      }[]).map((row) => ({
+        id: row.id,
+        courseId: row.course_id,
+        title: row.title,
+        subject: row.subject,
+        subjectCode: row.subject_code,
+        instructor: row.instructor,
+        classDate: row.class_date,
+        classTime: row.class_time,
+        status: row.status,
+        roomUrl: row.google_meet_url,
+      })),
+    )
+  }, [])
+
+  // Load public course catalog & live/scheduled classes on mount
   useEffect(() => {
     const client = supabase
     if (!client) return
@@ -156,10 +196,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setCatalogLoading(false)
     })
 
+    void refreshLiveClasses()
+
     return () => {
       mounted = false
     }
-  }, [])
+  }, [refreshLiveClasses])
 
   // Bootstrap and subscribe to Supabase Auth session
   useEffect(() => {
@@ -229,14 +271,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
   }, [loadEnrollmentsForUser])
 
-  // Sync events to localStorage on change
+  // Sync personal local events to localStorage on change
   useEffect(() => {
     try {
-      localStorage.setItem('basics_calendar_events_v2', JSON.stringify(events))
+      localStorage.setItem('basics_calendar_events_v2', JSON.stringify(localEvents))
     } catch (err) {
       console.error('Failed to persist events to localStorage', err)
     }
-  }, [events])
+  }, [localEvents])
 
   const isAuthenticated = Boolean(authProfile)
   const canSwitchRole = authProfile?.role === 'admin'
@@ -329,25 +371,54 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     const newEvent: CalendarEventItem = {
       ...eventData,
       id: `evt-${Date.now()}`,
+      source: 'local',
     }
-    setEvents((prev) => [newEvent, ...prev])
+    setLocalEvents((prev) => [newEvent, ...prev])
   }
 
   const updateEvent = (id: string, updated: Partial<CalendarEventItem>) => {
-    setEvents((prev) =>
+    setLocalEvents((prev) =>
       prev.map((e) => (e.id === id ? { ...e, ...updated } : e))
     )
   }
 
   const deleteEvent = (id: string) => {
-    setEvents((prev) => prev.filter((e) => e.id !== id))
+    setLocalEvents((prev) => prev.filter((e) => e.id !== id))
   }
 
   const toggleTaskComplete = (id: string) => {
-    setEvents((prev) =>
+    setLocalEvents((prev) =>
       prev.map((e) => (e.id === id ? { ...e, completed: !e.completed } : e))
     )
   }
+
+  const visibleLiveClasses = useMemo(() => {
+    if (isAdminAccount && role === 'admin') return liveClasses
+    if (!isAuthenticated) return []
+    const enrolledSet = new Set(enrollments.map((e) => e.courseId))
+    return liveClasses.filter((c) => !c.courseId || enrolledSet.has(c.courseId))
+  }, [enrollments, isAdminAccount, isAuthenticated, liveClasses, role])
+
+  const events = useMemo<CalendarEventItem[]>(() => {
+    const remoteClassEvents: CalendarEventItem[] = visibleLiveClasses.map((cls) => ({
+      id: cls.id,
+      title: cls.status === 'Live Now' ? `LIVE NOW: ${cls.title}` : cls.title,
+      date: cls.classDate,
+      time: cls.classTime,
+      type: 'class',
+      subjectCode: cls.subjectCode,
+      courseId: cls.courseId || undefined,
+      locationOrUrl: cls.roomUrl || `/live/${cls.id}`,
+      description: `Instructor: ${cls.instructor} (${cls.subject})`,
+      source: 'live_class',
+      classStatus: cls.status === 'Live Now' ? 'Live Now' : 'Scheduled',
+    }))
+    const remoteSignatures = new Set(remoteClassEvents.map((e) => `${e.date}::${e.subjectCode || ''}::${e.title.replace(/^LIVE NOW:\s*/, '')}`))
+    const filteredLocal = localEvents.filter(
+      (e) => e.type !== 'class' || !remoteSignatures.has(`${e.date}::${e.subjectCode || ''}::${e.title}`),
+    )
+    return [...remoteClassEvents, ...filteredLocal]
+  }, [localEvents, visibleLiveClasses])
 
   const markNotificationsAsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
@@ -382,6 +453,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         toggleSidebar,
         selectedDate,
         setSelectedDate,
+        liveClasses: visibleLiveClasses,
+        refreshLiveClasses,
         events,
         addEvent,
         updateEvent,

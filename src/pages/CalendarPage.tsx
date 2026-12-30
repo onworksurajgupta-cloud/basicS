@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -27,6 +28,7 @@ export function CalendarPage() {
     setSelectedDate,
     events,
     catalogCourses,
+    refreshLiveClasses,
     addEvent,
     deleteEvent,
     toggleTaskComplete,
@@ -107,8 +109,9 @@ export function CalendarPage() {
     let syncedRemote = false
     if (supabase && role === 'admin' && newType === 'class') {
       const course = catalogCourses.find(c => c.code === newSubjectCode)
+      const schedId = `sched-${crypto.randomUUID()}`
       const { error } = await supabase.from('online_classes').insert({
-        id: `sched-${crypto.randomUUID()}`,
+        id: schedId,
         course_id: course?.id || null,
         title: newTitle.trim(),
         subject: course?.name || 'General Session',
@@ -117,10 +120,13 @@ export function CalendarPage() {
         class_date: newDate,
         class_time: newTime.trim() || 'Scheduled',
         status: 'Scheduled',
-        google_meet_url: newLocationUrl.trim() || null,
+        google_meet_url: newLocationUrl.trim() || `/live/${schedId}`,
         description: newDescription.trim() || null,
       })
-      if (!error) syncedRemote = true
+      if (!error) {
+        syncedRemote = true
+        await refreshLiveClasses()
+      }
     }
 
     setModalSuccessMsg(
@@ -479,14 +485,16 @@ export function CalendarPage() {
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => deleteEvent(evt.id)}
-                          className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {evt.source !== 'live_class' && (
+                          <button
+                            type="button"
+                            onClick={() => deleteEvent(evt.id)}
+                            className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
 
                       <h4
@@ -509,15 +517,25 @@ export function CalendarPage() {
                         </span>
 
                         {evt.locationOrUrl && (
-                          <a
-                            href={evt.locationOrUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-bold text-teal hover:underline text-[11px]"
-                          >
-                            <Video className="w-3 h-3" />
-                            <span>Join Class</span>
-                          </a>
+                          evt.locationOrUrl.startsWith('/') ? (
+                            <Link
+                              to={evt.locationOrUrl}
+                              className={`inline-flex items-center gap-1 font-bold hover:underline text-[11px] ${evt.classStatus === 'Live Now' ? 'text-rose-500' : 'text-teal'}`}
+                            >
+                              <Video className="w-3 h-3" />
+                              <span>{evt.classStatus === 'Live Now' ? 'Join Live Now' : 'Join on basicS'}</span>
+                            </Link>
+                          ) : (
+                            <a
+                              href={evt.locationOrUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-teal hover:underline text-[11px]"
+                            >
+                              <Video className="w-3 h-3" />
+                              <span>Join Class</span>
+                            </a>
+                          )
                         )}
                       </div>
                     </div>
@@ -626,14 +644,23 @@ export function CalendarPage() {
                   <span className="font-bold text-teal">{evt.date}</span>
                   <span>{evt.time}</span>
                   {evt.locationOrUrl && (
-                    <a
-                      href={evt.locationOrUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-teal font-bold hover:underline"
-                    >
-                      Join Class
-                    </a>
+                    evt.locationOrUrl.startsWith('/') ? (
+                      <Link
+                        to={evt.locationOrUrl}
+                        className={`font-bold hover:underline ${evt.classStatus === 'Live Now' ? 'text-rose-500' : 'text-teal'}`}
+                      >
+                        {evt.classStatus === 'Live Now' ? 'Join Live Now' : 'Join on basicS'}
+                      </Link>
+                    ) : (
+                      <a
+                        href={evt.locationOrUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-teal font-bold hover:underline"
+                      >
+                        Join Class
+                      </a>
+                    )
                   )}
                   <button
                     type="button"

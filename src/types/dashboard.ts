@@ -53,6 +53,19 @@ export interface TestResultItem {
   status: 'Passed' | 'Needs Improvement'
 }
 
+export interface OnlineClassItem {
+  id: string
+  courseId: string | null
+  title: string
+  subject: string
+  subjectCode: string
+  instructor: string
+  classDate: string // ISO 'YYYY-MM-DD'
+  classTime: string
+  status: 'Live Now' | 'Scheduled' | 'Completed'
+  roomUrl: string | null
+}
+
 export interface CalendarEventItem {
   id: string
   title: string
@@ -60,10 +73,13 @@ export interface CalendarEventItem {
   time: string
   type: 'class' | 'test' | 'assignment' | 'task' | 'meeting' | 'reminder' | 'announcement'
   subjectCode?: string
+  courseId?: string
   locationOrUrl?: string
   description?: string
   completed?: boolean
   priority?: 'low' | 'medium' | 'high'
+  source?: 'local' | 'live_class'
+  classStatus?: 'Live Now' | 'Scheduled'
 }
 
 export interface NotificationItem {

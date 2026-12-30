@@ -87,7 +87,7 @@ function formatClock(): string {
 export function LiveRoomPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
-  const { user, role, isAuthenticated, isAdminAccount, authLoading, enrollments, catalogCourses, refreshCatalog } = useDashboard()
+  const { user, role, isAuthenticated, isAdminAccount, authLoading, enrollments, catalogCourses, refreshCatalog, refreshLiveClasses } = useDashboard()
 
   const isHost = role === 'admin'
   const [myPeerId] = useState<string>(() => crypto.randomUUID())
@@ -235,6 +235,17 @@ export function LiveRoomPage() {
         return
       }
 
+      if (cls.status === 'Scheduled' && isHost) {
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+        await db.from('online_classes').update({
+          status: 'Live Now',
+          class_date: todayStr,
+          class_time: `Started ${nowTime}`,
+        }).eq('id', cls.id)
+        void refreshLiveClasses()
+      }
+
       if (!isHost && cls.course_id) {
         const enrolledInContext = enrollments.some(e => e.courseId === cls.course_id)
         if (!enrolledInContext) {
@@ -269,7 +280,7 @@ export function LiveRoomPage() {
     })()
 
     return () => { active = false }
-  }, [authLoading, enrollments, isAdminAccount, isAuthenticated, isHost, sessionId, user.id])
+  }, [authLoading, enrollments, isAdminAccount, isAuthenticated, isHost, refreshLiveClasses, sessionId, user.id])
 
   const cleanupMediaAndPeers = useCallback(() => {
     stopRecDrawLoop()
@@ -979,6 +990,7 @@ export function LiveRoomPage() {
     if (supabase && session) {
       await channelRef.current?.send({ type: 'broadcast', event: 'session-ended', payload: {} })
       await supabase.from('online_classes').update({ status: 'Completed' }).eq('id', session.id)
+      await refreshLiveClasses()
     }
     cleanupMediaAndPeers()
     navigate('/online-class')

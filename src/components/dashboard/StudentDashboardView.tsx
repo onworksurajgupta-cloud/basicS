@@ -76,8 +76,10 @@ export function StudentDashboardView() {
     : 'No enrollments yet'
   const nextClass = events.find((event) => event.type === 'class')
 
-  // Today's activities & tasks
-  const todayEvents = events.slice(0, 4)
+  const nowDate = new Date()
+  const todayIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`
+  const todaysEvents = events.filter((event) => event.date === todayIso)
+  const todayEvents = (todaysEvents.length > 0 ? todaysEvents : events).slice(0, 4)
 
   return (
     <div className="space-y-8">
@@ -293,14 +295,23 @@ export function StudentDashboardView() {
                 <div className="flex items-center justify-between text-[11px] text-slate-400 pl-6">
                   <span>{evt.time}</span>
                   {evt.locationOrUrl && (
-                    <a
-                      href={evt.locationOrUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold text-teal hover:underline inline-flex items-center gap-1"
-                    >
-                      <Video className="w-3 h-3" /> Join Class
-                    </a>
+                    evt.locationOrUrl.startsWith('/') ? (
+                      <Link
+                        to={evt.locationOrUrl}
+                        className={`font-bold hover:underline inline-flex items-center gap-1 ${evt.classStatus === 'Live Now' ? 'text-rose-500' : 'text-teal'}`}
+                      >
+                        <Video className="w-3 h-3" /> {evt.classStatus === 'Live Now' ? 'Join Live Now' : 'Open Room'}
+                      </Link>
+                    ) : (
+                      <a
+                        href={evt.locationOrUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-teal hover:underline inline-flex items-center gap-1"
+                      >
+                        <Video className="w-3 h-3" /> Join Class
+                      </a>
+                    )
                   )}
                 </div>
               </div>

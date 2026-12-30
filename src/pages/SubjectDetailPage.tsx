@@ -29,6 +29,7 @@ export function SubjectDetailPage() {
     isAdminAccount,
     enrollInCourseAction,
     user,
+    liveClasses,
   } = useDashboard()
   const isAdminView = role === 'admin'
   const navigate = useNavigate()
@@ -48,7 +49,6 @@ export function SubjectDetailPage() {
   const [activeMaterial, setActiveMaterial] = useState<{ id: string; title: string; url: string } | null>(null)
   const [activeLectureVideo, setActiveLectureVideo] = useState<{ title: string; url: string } | null>(null)
   const [lectureVideoError, setLectureVideoError] = useState('')
-  const [liveClass, setLiveClass] = useState<{ id: string; title: string; class_time: string; google_meet_url: string | null } | null>(null)
   const [materialProgress, setMaterialProgress] = useState<
     Record<
       string,
@@ -94,25 +94,6 @@ export function SubjectDetailPage() {
   }
   useEffect(()=>{void refreshMaterialProgress()},[user.id,isAuthenticated])
 
-  useEffect(() => {
-    if (!supabase || !subjectId) return
-    let active = true
-    void (async () => {
-      const db = supabase
-      if (!db) return
-      const { data } = await db
-        .from('online_classes')
-        .select('id,title,class_time,google_meet_url')
-        .eq('course_id', subjectId)
-        .eq('status', 'Live Now')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      if (active) setLiveClass((data as typeof liveClass) || null)
-    })()
-    return () => { active = false }
-  }, [subjectId])
-
   const handleOutcomeSaved = (materialId: string, outcome: string) => {
     setMaterialProgress(prev => ({
       ...prev,
@@ -145,6 +126,11 @@ export function SubjectDetailPage() {
   const enrollment = enrollments.find((e) => e.courseId === subject.id)
   const isEnrolled = Boolean(enrollment)
   const totalLectures = subject.units.reduce((acc, u) => acc + u.lectures.length, 0)
+  const nowObj = new Date()
+  const todayIso = `${nowObj.getFullYear()}-${String(nowObj.getMonth() + 1).padStart(2, '0')}-${String(nowObj.getDate()).padStart(2, '0')}`
+  const courseClasses = liveClasses.filter((c) => c.courseId === subject.id)
+  const liveNowClass = courseClasses.find((c) => c.status === 'Live Now') || null
+  const upcomingScheduledClass = courseClasses.find((c) => c.status === 'Scheduled') || null
 
   const handleEnroll = async () => {
     if (isAdminAccount) return
@@ -279,19 +265,19 @@ export function SubjectDetailPage() {
           </div>
         )}
 
-        {liveClass && (
+        {liveNowClass && (
           <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50/70 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2 text-xs font-bold text-rose-600">
                 <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse" />
                 <span>LIVE ON basicS NOW</span>
-                <span className="text-slate-400">&bull; {liveClass.class_time}</span>
+                <span className="text-slate-400">&bull; {liveNowClass.classTime}</span>
               </div>
-              <p className="text-sm font-bold text-navy dark:text-canvas">{liveClass.title}</p>
+              <p className="text-sm font-bold text-navy dark:text-canvas">{liveNowClass.title}</p>
             </div>
             {isAdminView || isEnrolled ? (
               <Link
-                to={liveClass.google_meet_url?.startsWith('/live/') ? liveClass.google_meet_url : `/live/${liveClass.id}`}
+                to={liveNowClass.roomUrl?.startsWith('/live/') ? liveNowClass.roomUrl : `/live/${liveNowClass.id}`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 shrink-0"
               >
                 <Radio className="h-3.5 w-3.5" />
@@ -301,6 +287,28 @@ export function SubjectDetailPage() {
               <span className="text-xs font-semibold text-rose-700 dark:text-rose-300">
                 Enroll above to join this live class
               </span>
+            )}
+          </div>
+        )}
+
+        {!liveNowClass && upcomingScheduledClass && (
+          <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-teal/30 bg-teal/10 p-4">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-teal">
+                <Radio className="h-3.5 w-3.5" />
+                <span>{upcomingScheduledClass.classDate === todayIso ? 'LIVE CLASS TODAY' : 'SCHEDULED LIVE CLASS'}</span>
+                <span className="text-slate-500 font-medium">&bull; {upcomingScheduledClass.classDate} at {upcomingScheduledClass.classTime}</span>
+              </div>
+              <p className="text-sm font-bold text-navy dark:text-canvas">{upcomingScheduledClass.title}</p>
+            </div>
+            {isAdminView && (
+              <Link
+                to={`/live/${upcomingScheduledClass.id}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal px-4 py-2 text-xs font-bold text-white hover:bg-teal-dark shrink-0"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>Start Room</span>
+              </Link>
             )}
           </div>
         )}
